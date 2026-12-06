@@ -10,10 +10,14 @@ import { useUserContext } from "@/context/UserContext";
 import ErrorPage from "@/components/ErrorPage";
 import AdminBookingContextProvider from "@/context/AdminBookingContext";
 import { AdminTabs } from "../../common/enums/AdminTabs";
-import { DeliveryType } from "../../common/enums/DeliveryType";
+import {
+  DELIVERY_TAB_TYPES,
+  PICKUP_TAB_TYPES,
+} from "../../common/enums/DeliveryType";
 import { useSession } from "next-auth/react";
 import Spinner from "@/components/Spinner";
 import Seo from "@/components/Seo";
+import BackToTop from "@/components/BackToTop";
 
 const AdminPage = () => {
   const { userInfo } = useUserContext();
@@ -68,18 +72,22 @@ const AdminPage = () => {
                   <AdminBookingContextProvider>
                     {selectedTab == AdminTabs.DeliveryBookings && (
                       <AdminBookings
-                        deliveryType={[
-                          DeliveryType.Delivery,
-                          DeliveryType.DeliveryPickup,
-                        ]}
+                        deliveryType={DELIVERY_TAB_TYPES}
+                        otherTab={{
+                          label: "Pickup",
+                          deliveryType: PICKUP_TAB_TYPES,
+                          show: () => setSelectedTab(AdminTabs.PickupBookings),
+                        }}
                       />
                     )}
                     {selectedTab == AdminTabs.PickupBookings && (
                       <AdminBookings
-                        deliveryType={[
-                          DeliveryType.Pickup,
-                          DeliveryType.PickupDelivery,
-                        ]}
+                        deliveryType={PICKUP_TAB_TYPES}
+                        otherTab={{
+                          label: "Delivery",
+                          deliveryType: DELIVERY_TAB_TYPES,
+                          show: () => setSelectedTab(AdminTabs.DeliveryBookings),
+                        }}
                       />
                     )}
                     {selectedTab == AdminTabs.Users && <AdminUsers />}
@@ -92,6 +100,7 @@ const AdminPage = () => {
               </div>
             </main>
           </div>
+          <BackToTop />
         </div>
       ) : (
         <ErrorPage />

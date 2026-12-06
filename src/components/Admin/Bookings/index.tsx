@@ -42,12 +42,16 @@ import Toast, { ToastType, ToastVariant } from "@/components/Toast";
 import { useAdminBooking } from "@/context/AdminBookingContext";
 import { DeliveryType } from "../../../../common/enums/DeliveryType";
 import AdminBookingsCalendar from "@/components/Admin/BookingsCalendar";
+import TodayOverview, { OtherTab } from "@/components/Admin/TodayOverview";
+
+const bookingRowId = (id: string) => `booking-row-${id}`;
 
 type AdminBookingsProps = {
   deliveryType: DeliveryType[];
+  otherTab?: OtherTab;
 };
 
-const AdminBookings = ({ deliveryType }: AdminBookingsProps) => {
+const AdminBookings = ({ deliveryType, otherTab }: AdminBookingsProps) => {
   const {
     bookings,
     thisWeekBookings,
@@ -287,6 +291,41 @@ const AdminBookings = ({ deliveryType }: AdminBookingsProps) => {
     setHistoryModalOpen(true);
     closeSearch();
   };
+
+  // Set by the "To pack today" overview: undo whatever is hiding the row, then
+  // the effect below scrolls to it once rendered. A fresh object per click, so
+  // clicking the same order again scrolls again.
+  const [revealed, setRevealed] = React.useState<{ id: string } | null>(null);
+  const revealedId = revealed?.id;
+
+  const revealBooking = (booking: Booking) => {
+    const id = booking._id as string;
+    setShowUpcoming(true);
+    setShowPrevious(true);
+    setCollapsedDayGroups((prev) => {
+      const group = dayGroups.find((g) => g.bookings.some((b) => b._id === id));
+      if (!group || !prev.has(group.id)) return prev;
+      const next = new Set(prev);
+      next.delete(group.id);
+      return next;
+    });
+    const status = booking.status as BookingStatus;
+    setSelectedStatuses((prev) =>
+      prev.length && !prev.includes(status) ? [...prev, status] : prev,
+    );
+    setExpandedBookingId(id);
+    setRevealed({ id });
+  };
+
+  React.useEffect(() => {
+    if (!revealed) return;
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    document
+      .getElementById(bookingRowId(revealed.id))
+      ?.scrollIntoView?.({ behavior: reduceMotion ? "auto" : "smooth", block: "center" });
+    const timer = setTimeout(() => setRevealed(null), 2000);
+    return () => clearTimeout(timer);
+  }, [revealed]);
 
   const openOrder = (booking: Booking) => {
     setBookingToEdit(booking);
@@ -684,7 +723,10 @@ const AdminBookings = ({ deliveryType }: AdminBookingsProps) => {
             <Fragment key={currentBooking._id}>
               {/* Main row */}
               <tr
-                className={`cursor-pointer ${getStatusBgColour(currentBooking.status)}`}
+                id={bookingRowId(currentBooking._id)}
+                className={`cursor-pointer ${getStatusBgColour(currentBooking.status)} ${
+                  revealedId === currentBooking._id ? "ring-2 ring-inset ring-secondary-pink" : ""
+                }`}
                 onClick={() => toggleRow(currentBooking._id)}
               >
                 <td className="whitespace-nowrap py-5 pl-4 pr-3 text-sm text-gray-500 sm:pl-0">
@@ -1045,6 +1087,11 @@ const AdminBookings = ({ deliveryType }: AdminBookingsProps) => {
         onError={(message) =>
           setToast({ message, variant: ToastVariant.WARNING, show: true })
         }
+      />
+      <TodayOverview
+        deliveryType={deliveryType}
+        otherTab={otherTab}
+        onSelect={revealBooking}
       />
       <AdminBookingsCalendar deliveryType={deliveryType} />
       <div className="p-4 sm:px-6 lg:px-8">

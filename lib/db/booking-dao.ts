@@ -93,8 +93,14 @@ export async function getCurrentlyActiveBookingsByDress() {
   ]);
 }
 
+// Order history: paid bookings and pre-reservation rows only. A live hold is
+// not an order — listing one told a customer whose card was never charged that
+// their dress was booked.
 export async function getBookingsByUser(userId: String) {
-  return BookingSchema.find({ userId }, BOOKING_PROJECTION);
+  return BookingSchema.find(
+    { userId, $or: [{ paymentSuccess: true }, { reservedAt: null }] },
+    BOOKING_PROJECTION,
+  );
 }
 
 export async function getBookingsById(bookingId: String) {

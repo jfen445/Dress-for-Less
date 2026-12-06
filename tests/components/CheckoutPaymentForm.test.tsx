@@ -8,11 +8,12 @@ import React from "react";
 // order the two calls happen in, and what does *not* happen when one fails.
 const retrievePaymentIntent = vi.fn();
 const confirmPayment = vi.fn();
+const elementsSubmit = vi.fn();
 
 vi.mock("@stripe/react-stripe-js", () => ({
   PaymentElement: () => <div data-testid="payment-element" />,
   useStripe: () => ({ retrievePaymentIntent, confirmPayment }),
-  useElements: () => ({}),
+  useElements: () => ({ submit: elementsSubmit }),
 }));
 
 const reserveBooking = vi.fn();
@@ -81,6 +82,8 @@ const submit = () =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+
+  elementsSubmit.mockResolvedValue({ error: undefined });
 
   retrievePaymentIntent.mockResolvedValue({
     paymentIntent: { id: INTENT_ID },
@@ -183,6 +186,23 @@ describe("when the card is declined", () => {
     await submit();
 
     expect(await screen.findByText(/card was declined/i)).toBeInTheDocument();
+  });
+});
+
+describe("when the card details are incomplete", () => {
+  it("reserves nothing", async () => {
+    // A hold for a payment never attempted showed in a customer's order
+    // history as a booking they hadn't paid for.
+    elementsSubmit.mockResolvedValue({
+      error: { message: "Your card number is incomplete." },
+    });
+
+    renderForm();
+    await submit();
+
+    await waitFor(() => expect(elementsSubmit).toHaveBeenCalled());
+    expect(reserveBooking).not.toHaveBeenCalled();
+    expect(confirmPayment).not.toHaveBeenCalled();
   });
 });
 
