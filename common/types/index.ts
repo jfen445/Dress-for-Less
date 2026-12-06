@@ -136,6 +136,8 @@ export type Booking = {
   isShipped: boolean;
   isReturned: boolean;
   paymentIntent: string;
+  // False while checkout's reservation is awaiting payment (see reservedAt).
+  paymentSuccess?: boolean;
   // Present when checkout reserved this row before charging. Absent on
   // bookings created before the reservation scheme, and on admin-created ones.
   reservedAt?: string;

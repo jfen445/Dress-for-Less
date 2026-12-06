@@ -73,6 +73,15 @@ const PaymentForm = ({
       return;
     }
 
+    // Validate the card fields before reserving: an empty or incomplete form
+    // would otherwise leave a hold behind for a payment that was never attempted.
+    const { error: submitError } = await elements.submit();
+    if (submitError) {
+      setIsLoading(false);
+
+      return;
+    }
+
     // The reservation is keyed to this payment, so its id has to be resolved
     // before the payment is made rather than read off the result afterwards.
     const { paymentIntent: pendingIntent, error: retrieveError } =
