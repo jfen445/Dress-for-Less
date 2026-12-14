@@ -3,6 +3,7 @@ import React from "react";
 import { DressType, Faq } from "../../common/types";
 import { getDressById as fetchDressById } from "@/api/dress";
 import { getAllFaq } from "@/api/faq";
+import { getHolidayEnabled } from "@/api/holiday";
 
 interface GlobalProps {
   // Resolves one dress, from cache when it has been asked for before. This is
@@ -16,12 +17,15 @@ interface GlobalProps {
   // record with silently missing fields rather than an error.
   getDressById: (id: string) => Promise<DressType | undefined>;
   faq: Faq[];
+  // The Sanity popup toggle: shows the /holiday nav link and dress-page note.
+  holidayEnabled: boolean;
 }
 
 const globalContext = React.createContext<GlobalProps>({} as GlobalProps);
 
 const GlobalContextProvider = ({ children }: React.PropsWithChildren) => {
   const [faq, setFaq] = React.useState<Faq[]>([]);
+  const [holidayEnabled, setHolidayEnabled] = React.useState(false);
 
   const dressById = React.useRef(new Map<string, DressType>());
   // Two cart lines for the same dress mount together; without this they would
@@ -60,10 +64,14 @@ const GlobalContextProvider = ({ children }: React.PropsWithChildren) => {
     getAllFaq()
       .then((data) => setFaq(data.data as unknown as Faq[]))
       .catch((error) => console.error(error));
+
+    getHolidayEnabled()
+      .then(({ data }) => setHolidayEnabled(data?.enabled === true))
+      .catch((error) => console.error(error));
   }, []);
 
   return (
-    <globalContext.Provider value={{ getDressById, faq }}>
+    <globalContext.Provider value={{ getDressById, faq, holidayEnabled }}>
       {children}
     </globalContext.Provider>
   );

@@ -1,10 +1,13 @@
 import { GetStaticProps } from "next";
 import HomePage from "@/components/HomePage";
 import Seo from "@/components/Seo";
+import HomePopup from "@/components/HomePopup";
 import {
   getDressCount,
   getDressPage,
   getHeroPool,
+  getHomePopup,
+  type HomePopup as HomePopupContent,
 } from "../sanity/sanity.query";
 import { parseDressQuery } from "../lib/dresses/dressQuery";
 import { DressType } from "../common/types";
@@ -12,9 +15,10 @@ import { DressType } from "../common/types";
 interface HomeProps {
   heroPool: DressType[];
   favourites: DressType[];
+  popup: HomePopupContent | null;
 }
 
-const IndexPage = ({ heroPool, favourites }: HomeProps) => {
+const IndexPage = ({ heroPool, favourites, popup }: HomeProps) => {
   return (
     <main className="bg-white">
       <Seo
@@ -23,6 +27,7 @@ const IndexPage = ({ heroPool, favourites }: HomeProps) => {
         path="/"
       />
       <HomePage heroPool={heroPool} favourites={favourites} />
+      <HomePopup popup={popup} />
     </main>
   );
 };
@@ -46,7 +51,7 @@ export const getStaticProps: GetStaticProps<HomeProps> = async () => {
 
   const favouritesPages = Math.max(1, Math.floor(total / FAVOURITES_SAMPLE_SIZE));
 
-  const [heroPool, favourites] = await Promise.all([
+  const [heroPool, favourites, popup] = await Promise.all([
     getHeroPool(HERO_POOL_SIZE, randomOffset(total, HERO_POOL_SIZE)) as Promise<
       DressType[]
     >,
@@ -56,6 +61,7 @@ export const getStaticProps: GetStaticProps<HomeProps> = async () => {
         pageSize: String(FAVOURITES_SAMPLE_SIZE),
       }),
     ),
+    getHomePopup(),
   ]);
 
   // No FAQ here: nothing on this page renders it, and GlobalContext fetches it
@@ -64,6 +70,7 @@ export const getStaticProps: GetStaticProps<HomeProps> = async () => {
     props: {
       heroPool: heroPool ?? [],
       favourites: (favourites.items ?? []) as DressType[],
+      popup: popup ?? null,
     },
     revalidate: 1800,
   };

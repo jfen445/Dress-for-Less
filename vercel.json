@@ -1,0 +1,19 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "send-return-reminders": {
+      "schedule": "0 9 * * *",
+      "timezone": "Pacific/Auckland",
+      "path": "/api/cron/send-return-reminders"
+    },
+    "send-tryon-reminders": {
+      "schedule": "0 13 * * *",
+      "timezone": "Pacific/Auckland",
+      "path": "/api/cron/send-tryon-reminders"
+    },
+    "sweep-reservations": {
+      "schedule": "*/15 * * * *",
+      "path": "/api/cron/sweep-reservations"
+    }
+  }
+}

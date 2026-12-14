@@ -99,6 +99,8 @@ function defaults(api: Api) {
     .set("GET /api/sanity/search", data.dressList().slice(0, 8))
     // Admin cut-off overrides. None by default, so the computed rule applies.
     .set("GET /api/sanity/cutoffs", [])
+    // Holiday season off: no nav link, no dress-page note.
+    .set("GET /api/sanity/holiday", { enabled: false })
     .setPrefix("GET /api/sanity/dress/", ({ url }: StubContext) =>
       data.dress({ _id: decodeURIComponent(url.pathname.split("/").pop()!) }),
     )

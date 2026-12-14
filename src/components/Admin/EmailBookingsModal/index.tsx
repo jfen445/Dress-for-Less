@@ -99,9 +99,6 @@ const EmailBookingsModal = ({
     return { ready, sent, unpacked };
   }, [groups]);
 
-  // Re-sending is allowed, so the sent rows count as selectable too.
-  const selectable = React.useMemo(() => [...ready, ...sent], [ready, sent]);
-
   React.useEffect(() => {
     if (isOpen) {
       setSelectedIds(new Set());
@@ -110,15 +107,21 @@ const EmailBookingsModal = ({
     }
   }, [isOpen]);
 
+  // Select-all covers "Ready to send" only. Sent rows can still be re-sent,
+  // but only by ticking them individually, so a bulk send never repeats one.
   const allSelected =
-    selectable.length > 0 && selectedIds.size === selectable.length;
+    ready.length > 0 &&
+    ready.every((group) => selectedIds.has(group.bookingId));
 
   const toggleAll = () => {
-    if (allSelected) {
-      setSelectedIds(new Set());
-    } else {
-      setSelectedIds(new Set(selectable.map((group) => group.bookingId)));
-    }
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const { bookingId } of ready) {
+        if (allSelected) next.delete(bookingId);
+        else next.add(bookingId);
+      }
+      return next;
+    });
   };
 
   const toggleOne = (bookingId: string) => {
@@ -269,15 +272,8 @@ const EmailBookingsModal = ({
         <table className="min-w-full divide-y divide-gray-200 text-sm">
           <thead className="bg-gray-50 sticky top-0">
             <tr>
-              <th className="py-3 pl-4 pr-2 text-left">
-                <input
-                  type="checkbox"
-                  checked={allSelected}
-                  disabled={selectable.length === 0}
-                  onChange={toggleAll}
-                  title="Select all packed orders"
-                  className="rounded border-gray-300 text-pink-600 disabled:cursor-not-allowed"
-                />
+              <th className="py-3 pl-4 pr-2">
+                <span className="sr-only">Select</span>
               </th>
               <th className="py-3 px-3 text-left font-semibold text-gray-700">
                 Order
@@ -300,11 +296,22 @@ const EmailBookingsModal = ({
             ) : (
               <>
                 <tr className="bg-gray-50">
-                  <td
-                    colSpan={4}
-                    className={`${SECTION_HEADER_CLASS} px-4 py-2`}
-                  >
-                    Ready to send ({ready.length})
+                  <td colSpan={4} className="px-4 py-2">
+                    <label
+                      className={`flex items-center gap-3 ${SECTION_HEADER_CLASS} ${
+                        ready.length === 0 ? "cursor-not-allowed" : "cursor-pointer"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={allSelected}
+                        disabled={ready.length === 0}
+                        onChange={toggleAll}
+                        title="Select all orders ready to send"
+                        className="rounded border-gray-300 text-pink-600 disabled:cursor-not-allowed"
+                      />
+                      Ready to send ({ready.length})
+                    </label>
                   </td>
                 </tr>
                 {ready.length === 0 ? (
@@ -346,8 +353,8 @@ const EmailBookingsModal = ({
 
       <div className="mt-4 flex items-center justify-between">
         <span className="text-sm text-gray-500">
-          {selectedIds.size} of {selectable.length} packed order
-          {selectable.length !== 1 ? "s" : ""} selected
+          {selectedIds.size} order{selectedIds.size !== 1 ? "s" : ""} selected
+          · {ready.length} ready to send
         </span>
         <div className="flex gap-3">
           <Button

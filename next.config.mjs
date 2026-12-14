@@ -18,6 +18,10 @@ const securityHeaders = [
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // The e2e server (playwright.config.ts) builds into its own folder. Sharing
+  // .next let its placeholder NEXT_PUBLIC_* values overwrite a running dev
+  // server's bundles, pointing it at a Sanity project that doesn't exist.
+  distDir: process.env.NEXT_DIST_DIR || ".next",
   crossOrigin: "anonymous",
   transpilePackages: [
     "@mui/x-scheduler",
