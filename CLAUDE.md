@@ -44,6 +44,9 @@ Both suites run fully offline and need no secrets — see `tests/`.
   never loaded — the payment step itself is covered by an RTL test of `PaymentForm` —
   and pages behind `middleware.ts` (`/account`, `/admin`) need the real signed session
   cookie minted by `tests/e2e/fixtures/auth.ts`.
+  The e2e server builds into `.next-e2e` (`NEXT_DIST_DIR`), not `.next`: its
+  placeholder `NEXT_PUBLIC_*` values are compiled into bundles, and sharing the folder
+  used to repoint a concurrently running `npm run dev` at Sanity project `e2e`.
 
 Guards are mutation-checked, not just green: break the production code a test protects
 and confirm that test (and only it) fails. A route test that has never been seen to fail

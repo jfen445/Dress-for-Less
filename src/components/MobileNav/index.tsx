@@ -2,6 +2,7 @@
 
 import { useNavigationContext } from "@/context/NavigationContext";
 import { useUserContext } from "@/context/UserContext";
+import { useGlobalContext } from "@/context/GlobalContext";
 import { useDressSearch } from "@/hooks/useDressSearch";
 import SearchResultsList from "@/components/Search/SearchResultsList";
 import { Dialog, Tab, Transition } from "@headlessui/react";
@@ -119,6 +120,7 @@ const navigation = {
     { name: "FAQ", href: "/faq" },
     { name: "T&Cs", href: "/policies" },
     { name: "About", href: "/about" },
+    { name: "Holiday", href: "/holiday" },
   ],
 };
 
@@ -128,10 +130,10 @@ function classNames(...classes: string[]) {
 
 const MobileNav = () => {
   const { mobileNavOpen, setMobileNavOpen } = useNavigationContext();
+  const { holidayEnabled } = useGlobalContext();
   const { userInfo } = useUserContext();
   const { data: session } = useSession();
-  const { searchQuery, setSearchQuery, searchResults } =
-    useDressSearch();
+  const { searchQuery, setSearchQuery, searchResults } = useDressSearch();
 
   return (
     <Transition.Root show={mobileNavOpen} as={Fragment}>
@@ -275,16 +277,18 @@ const MobileNav = () => {
               )}
 
               <div className="space-y-6 border-t border-gray-200 px-4 py-6">
-                {navigation.pages.map((page) => (
-                  <div key={page.name} className="flow-root">
-                    <a
-                      href={page.href}
-                      className="-m-2 block p-2 font-medium text-gray-900"
-                    >
-                      {page.name}
-                    </a>
-                  </div>
-                ))}
+                {navigation.pages
+                  .filter((page) => holidayEnabled || page.href !== "/holiday")
+                  .map((page) => (
+                    <div key={page.name} className="flow-root">
+                      <a
+                        href={page.href}
+                        className="-m-2 block p-2 font-medium text-gray-900"
+                      >
+                        {page.name}
+                      </a>
+                    </div>
+                  ))}
               </div>
 
               <div className="space-y-6 border-t border-gray-200 px-4 py-6">

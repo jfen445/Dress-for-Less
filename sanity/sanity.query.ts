@@ -194,3 +194,36 @@ export async function getBookingCutoffs({ fresh = false } = {}): Promise<
     { today: auckland.now().format("YYYY-MM-DD") },
   );
 }
+
+export type HomePopup = {
+  _id: string;
+  heading: string;
+  title?: string;
+  description?: string;
+  buttonText?: string;
+  buttonLink?: string;
+};
+
+// The home page announcement, or null when it's switched off. Latest edit wins
+// if someone has created more than one.
+export async function getHomePopup(): Promise<HomePopup | null> {
+  return client.fetch(
+    groq`*[_type == "homePopup" && enabled == true] | order(_updatedAt desc)[0]{
+      _id,
+      heading,
+      title,
+      description,
+      buttonText,
+      buttonLink
+    }`,
+  );
+}
+
+// The popup's on/off switch also gates the /holiday page, its nav link and the
+// note on each dress page, so one toggle turns the whole season on and off.
+export async function getHolidayEnabled(): Promise<boolean> {
+  const enabled = await client.fetch(
+    groq`count(*[_type == "homePopup" && enabled == true]) > 0`,
+  );
+  return enabled === true;
+}

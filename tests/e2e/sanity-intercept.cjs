@@ -54,6 +54,9 @@ function resultFor(url) {
   // theirs from the /api/sanity/cutoffs stub, not from here.
   if (query.includes('_type == "bookingCutoff"')) return [];
 
+  // Home page popup: off, so it never covers the page under test.
+  if (query.includes('_type == "homePopup"')) return null;
+
   if (query.includes("_id == $id")) {
     const requested = (url.searchParams.get("$id") || "").replace(/^"|"$/g, "");
     // Echo the id that was asked for, so any dress id resolves rather than 404s.

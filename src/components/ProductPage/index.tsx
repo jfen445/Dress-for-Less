@@ -21,6 +21,8 @@ import CoverFlow from "../Swiper";
 import useLocalStorage from "@/hooks/useLocalStorage";
 import { useCartContext } from "@/context/CartContext";
 import Tooltip from "@/components/Tooltip";
+import Link from "next/link";
+import { useGlobalContext } from "@/context/GlobalContext";
 
 interface ProductProps {
   dress: DressType;
@@ -29,6 +31,7 @@ interface ProductProps {
 const Product = ({ dress }: ProductProps) => {
   const { data: session } = useSession();
   const { refreshCart } = useCartContext();
+  const { holidayEnabled } = useGlobalContext();
   const { getItems, setItems } = useLocalStorage<CartType[]>("localCart");
   const [size, setSize] = React.useState<string>("");
   const [selectedDate, setSelectedDate] = React.useState<string>("");
@@ -470,6 +473,20 @@ const Product = ({ dress }: ProductProps) => {
                 {isAddedToCart ? "Added to cart" : "Add to cart"}
               </Button>
             </div>
+
+            {holidayEnabled && (
+              <p className="mt-6 rounded-md bg-rose-50 px-4 py-3 text-sm text-gray-700">
+                Booking for Christmas or New Year&apos;s? Please refer to our{" "}
+                <Link
+                  href="/holiday"
+                  className="font-medium text-secondary-pink underline underline-offset-2"
+                >
+                  Holiday Rentals
+                </Link>{" "}
+                for extended rental periods and updated pickup, postage and
+                return dates.
+              </p>
+            )}
           </section>
         </div>
         <ImageSelector images={images} classname="hidden lg:block" />

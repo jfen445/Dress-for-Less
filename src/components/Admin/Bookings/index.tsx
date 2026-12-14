@@ -712,6 +712,30 @@ const AdminBookings = ({ deliveryType, otherTab }: AdminBookingsProps) => {
     }
   };
 
+  // stopPropagation: the row's own click toggles the expanded detail.
+  const renderDressNameLink = (item: any) => {
+    if (!item?.dress) return null;
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        title="View dress history"
+        onClick={(e) => {
+          e.stopPropagation();
+          openDressHistory(
+            item.dressId,
+            item.dress.name,
+            item.dress.brand,
+            item.dress.images?.[0],
+          );
+        }}
+        className="text-left hover:text-secondary-pink hover:underline"
+      >
+        {item.dress.name}
+      </Button>
+    );
+  };
+
   const renderBookingRow = (bookingList: Booking[], isUpcoming: boolean) => {
     return (
       <>
@@ -748,7 +772,7 @@ const AdminBookings = ({ deliveryType, otherTab }: AdminBookingsProps) => {
                       }}
                     />
                     <div className="ml-4">
-                      <div>{primaryItem?.dress?.name}</div>
+                      {renderDressNameLink(primaryItem)}
                       <div className="text-gray-500">
                         {primaryItem?.dress?.brand}
                       </div>
@@ -767,7 +791,7 @@ const AdminBookings = ({ deliveryType, otherTab }: AdminBookingsProps) => {
                             className="h-11 w-11 rounded-full cursor-pointer"
                           />
                           <div className="ml-4">
-                            <div>{item.dress?.name}</div>
+                            {renderDressNameLink(item)}
                             <div className="text-gray-500">
                               {item.dress?.brand}
                             </div>

@@ -27,6 +27,9 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
     env: {
+      // Its own build folder, so these placeholders never reach the bundles a
+      // concurrently running `npm run dev` serves from .next.
+      NEXT_DIST_DIR: ".next-e2e",
       // getStaticProps runs inside this server, so its Sanity calls are outside
       // page.route's reach. This preload answers them locally — see the file.
       NODE_OPTIONS: "--require ./tests/e2e/sanity-intercept.cjs",
