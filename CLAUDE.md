@@ -306,7 +306,7 @@ carry no marker, so the rental branch also checks the try-on collection before a
 
 `pages/api/cron/sweep-reservations.ts` (POST + `Bearer CRON_SECRET`, like the other
 crons) reconciles lapsed holds — rentals and try-ons in one pass — every 15 minutes via
-`.github/workflows/sweep-reservations.yml`. It is not the only thing that can: both
+Vercel Schedules (`vercel.json`; the reminder crons live there too, on Auckland time). It is not the only thing that can: both
 reserve paths reconcile lapsed holds on demand when one blocks them, so a scheduler
 outage delays cleanup rather than quietly taking dates out of sale. That on-demand path
 is the load-bearing one — a slot only needs freeing at the moment somebody wants it,
