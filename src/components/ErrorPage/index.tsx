@@ -17,7 +17,7 @@ const ErrorPage = () => {
           <div className="mt-10 flex items-center justify-center gap-x-6">
             <Button onClick={() => router.push("/")}>Go back home</Button>
             <a
-              href="#mailto:dressforless@gmail.com"
+              href="mailto:dressforlessnz@gmail.com"
               target="_blank"
               className="text-sm font-semibold text-gray-900"
             >
