@@ -2,6 +2,7 @@ import React from "react";
 import { useRouter } from "next/router";
 import { DressType } from "../../common/types";
 import { getDressListing } from "@/api/dress";
+import { OrderKind } from "../../common/enums/OrderKind";
 import {
   DEFAULT_SORT,
   activeFilterValues,
@@ -15,6 +16,8 @@ import {
 export type DressPageResult = { items: DressType[]; total: number };
 
 interface DressContextProps {
+  /** Rentals (/dresses) or purchases (/sale). Fixed per page, not in the URL. */
+  kind: OrderKind;
   /** The query the URL currently describes. The URL is the only source of truth. */
   query: DressQuery;
   items: DressType[];
@@ -34,6 +37,9 @@ const dressContext = React.createContext<DressContextProps>(
 interface DressContextProviderProps extends React.PropsWithChildren {
   /** Page one of the default query, from the page's own getStaticProps. */
   initialPage: DressPageResult;
+  kind?: OrderKind;
+  /** The listing's own path, which every filter/sort/page change stays on. */
+  pathname?: string;
 }
 
 const EMPTY_PAGE: DressPageResult = { items: [], total: 0 };
@@ -41,6 +47,8 @@ const EMPTY_PAGE: DressPageResult = { items: [], total: 0 };
 const DressContextProvider = ({
   children,
   initialPage,
+  kind = OrderKind.Rental,
+  pathname = "/dresses",
 }: DressContextProviderProps) => {
   const router = useRouter();
 
@@ -84,7 +92,7 @@ const DressContextProvider = ({
     setIsLoading(true);
     setIsError(false);
 
-    getDressListing(search.query)
+    getDressListing(search.query, kind)
       .then(({ data }) => {
         const page: DressPageResult = {
           items: (data?.items ?? []) as DressType[],
@@ -111,7 +119,7 @@ const DressContextProvider = ({
     return () => {
       cancelled = true;
     };
-  }, [router.isReady, search]);
+  }, [router.isReady, search, kind]);
 
   const navigate = React.useCallback(
     (next: { filters?: string[]; sort?: DressSort; page?: number }) => {
@@ -130,12 +138,12 @@ const DressContextProvider = ({
 
       // Shallow: the data comes from the API route, so re-running
       // getStaticProps would fetch page one again and throw it away.
-      router.push({ pathname: "/dresses", query }, undefined, {
+      router.push({ pathname, query }, undefined, {
         shallow: true,
         scroll: false,
       });
     },
-    [router, search.query],
+    [router, search.query, pathname],
   );
 
   const toggleFilter = React.useCallback(
@@ -163,6 +171,7 @@ const DressContextProvider = ({
   return (
     <dressContext.Provider
       value={{
+        kind,
         query: search.query,
         items: result.items,
         total: result.total,

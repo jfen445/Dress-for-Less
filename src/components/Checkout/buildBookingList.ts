@@ -4,6 +4,8 @@ import {
   calculateShippingFee,
   hasDeliveryItem,
 } from "../../../lib/utils/deliveryRules";
+import { orderKindOfLines } from "../../../lib/cart/cartLine";
+import { OrderKind } from "../../../common/enums/OrderKind";
 
 export function buildBooking(
   products: CartItemType[],
@@ -40,13 +42,19 @@ export function buildBooking(
     instructions: instructions ?? "",
   }));
 
+  const kind = orderKindOfLines(products) ?? OrderKind.Rental;
   const shippingFee = calculateShippingFee(
     hasDeliveryItem(items),
     address?.isRuralDelivery ?? false,
+    kind,
   );
 
   return {
     userId,
+    // The reserve branches on this. A mixed list is refused before here; if
+    // one slipped through it goes as a rental, whose reserve refuses any
+    // dress that isn't rentable.
+    kind,
     items,
     totalPrice: items.reduce((sum, item) => sum + item.price, 0) + shippingFee,
     billingAddress: {

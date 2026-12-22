@@ -2,10 +2,13 @@ import { CartType } from "../../common/types";
 import { CartSchema } from "./schema";
 
 export async function addToCart(cart: CartType) {
+  const isSale = cart.kind === "sale";
   const newCartItem = await CartSchema.create({
     dressId: cart.dressId,
     userId: cart.userId,
-    dateBooked: cart.dateBooked,
+    kind: isSale ? "sale" : "rental",
+    // A purchase has no event date; storing one would be a fiction.
+    dateBooked: isSale ? undefined : cart.dateBooked,
     size: cart.size,
     deliveryType: cart.deliveryType,
   });
@@ -16,19 +19,27 @@ export async function addToCart(cart: CartType) {
 export async function getCart(userId: String) {
   return CartSchema.find(
     { userId },
-    "dressId userId dateBooked size deliveryType",
+    "dressId userId kind dateBooked size deliveryType",
   );
 }
 
-export async function getCartItem(
-  userId: String,
-  dressId: string,
-  size: string,
-  dateBooked: string
-) {
+// The line already in this user's cart that the given one would duplicate.
+// A purchase is one per dress and size; a rental one per date as well. Rental
+// lines predating `kind` carry none, so the rental match must not demand it.
+export async function getCartItem(line: CartType) {
+  const filter =
+    line.kind === "sale"
+      ? { userId: line.userId, dressId: line.dressId, size: line.size, kind: "sale" }
+      : {
+          userId: line.userId,
+          dressId: line.dressId,
+          size: line.size,
+          dateBooked: line.dateBooked,
+          kind: { $ne: "sale" },
+        };
   return CartSchema.findOne(
-    { userId, dressId, size, dateBooked },
-    "dressId userId dateBooked size deliveryType"
+    filter,
+    "dressId userId kind dateBooked size deliveryType",
   );
 }
 
@@ -49,4 +60,14 @@ export async function removeItemFromCartByFields(
   size: String
 ) {
   return CartSchema.findOneAndDelete({ userId, dressId, dateBooked, size });
+}
+
+// A purchase's cart line, which has no dateBooked to match on. Scoped to sale
+// lines so a rental of the same dress and size stays in the cart.
+export async function removeSaleItemFromCart(
+  userId: String,
+  dressId: String,
+  size: String,
+) {
+  return CartSchema.findOneAndDelete({ userId, dressId, size, kind: "sale" });
 }

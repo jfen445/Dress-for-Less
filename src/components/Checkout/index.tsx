@@ -9,6 +9,12 @@ import { useUserContext } from "@/context/UserContext";
 import { useSession } from "next-auth/react";
 import { getCart } from "@/api/cart";
 import { useGlobalContext } from "@/context/GlobalContext";
+import { OrderKind } from "../../../common/enums/OrderKind";
+import {
+  isSaleLine,
+  linePrice,
+  orderKindOfLines,
+} from "../../../lib/cart/cartLine";
 
 export type ValidatedAddress = {
   addressText: string;
@@ -20,6 +26,9 @@ export type ValidatedAddress = {
 
 interface ProductCtx {
   products: CartItemType[];
+  // Read off the lines, never the URL. Null for an empty or mixed selection,
+  // which can't be checked out.
+  orderKind: OrderKind | null;
   setProducts: React.Dispatch<React.SetStateAction<CartItemType[]>>;
   totalPrice: number;
   setTotalPrice: React.Dispatch<React.SetStateAction<number>>;
@@ -90,6 +99,13 @@ const Checkout = () => {
             // onto it would leak them into every other line sharing that dress.
             return {
               ...dress,
+              // A purchase line is priced at the sale price. The reserve
+              // re-prices from Sanity regardless; this is what's displayed.
+              // The reserve refuses a line no longer offered; this only keeps
+              // the displayed total a number until it does.
+              price: linePrice(item, dress) ?? 0,
+              unavailable: linePrice(item, dress) === null,
+              kind: isSaleLine(item) ? OrderKind.Sale : OrderKind.Rental,
               dateBooked: item.dateBooked,
               cartItemId: item._id,
               size: item.size,
@@ -120,6 +136,7 @@ const Checkout = () => {
     <ProductContext.Provider
       value={{
         products,
+        orderKind: orderKindOfLines(products),
         setProducts,
         totalPrice,
         setTotalPrice,

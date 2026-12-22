@@ -48,6 +48,13 @@ const navigation: Navigation = {
       sections: navigationSections,
     },
     {
+      id: "sale",
+      name: "Buy a Dress",
+      href: "/sale",
+      featured: [],
+      sections: [],
+    },
+    {
       id: "try-on",
       name: "Book a Try-On",
       href: "/try-on",
@@ -154,7 +161,9 @@ const NavigationBar = () => {
 
             {/* Flyout menus */}
             <Popover.Group className="hidden lg:block lg:flex-1 lg:self-stretch">
-              <div className="flex h-full space-x-8">
+              {/* Labels never wrap, so below xl the gaps and the search box give
+                  way instead, or open search covers the last links at 1024px. */}
+              <div className="flex h-full space-x-5 xl:space-x-8">
                 <Link href="/" className="flex flex-shrink-0 items-center">
                   <img
                     className="h-4 w-auto"
@@ -170,7 +179,7 @@ const NavigationBar = () => {
                     const isCurrentPath = pathname === category.href;
 
                     return (
-                      <Popover key={category.name} className="flex">
+                      <Popover key={category.name} className="flex shrink-0">
                         {({ open }) => {
                           const isSelected = isCurrentPath;
 
@@ -182,7 +191,7 @@ const NavigationBar = () => {
                                     isSelected
                                       ? "text-secondary-pink"
                                       : "text-gray-700 hover:text-gray-800",
-                                    "relative z-10 flex items-center justify-center text-sm font-medium transition-colors duration-200 ease-out",
+                                    "relative z-10 flex items-center justify-center whitespace-nowrap text-sm font-medium transition-colors duration-200 ease-out",
                                   )}
                                 >
                                   {category.sections.length > 0 ? (
@@ -364,7 +373,7 @@ const NavigationBar = () => {
                   <div
                     className={classNames(
                       "overflow-hidden transition-all duration-300 ease-in-out",
-                      isSearchOpen ? "w-56 opacity-100" : "w-0 opacity-0",
+                      isSearchOpen ? "w-40 xl:w-56 opacity-100" : "w-0 opacity-0",
                     )}
                   >
                     <input

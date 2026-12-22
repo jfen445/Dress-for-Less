@@ -1,5 +1,6 @@
 "use client";
 
+import { OrderKind } from "../../../../common/enums/OrderKind";
 import * as React from "react";
 import {
   Dialog,
@@ -108,7 +109,8 @@ function classNames(...classes: string[]) {
 
 const Filters = () => {
   const [open, setOpen] = React.useState(false);
-  const { query, toggleFilter, setSort } = useDressContext();
+  const { query, toggleFilter, setSort, kind } = useDressContext();
+  const forSale = kind === OrderKind.Sale;
 
   const active = activeFilterValues(query);
   const isChecked = (value: string) => active.includes(value);
@@ -225,16 +227,31 @@ const Filters = () => {
       </Dialog>
 
       <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
-        <h1 className="text-3xl font-bold tracking-tight text-gray-900">
-          A dress for any occassion
-        </h1>
-        <p className="mt-4 max-w-xl text-sm text-gray-700">
-          Find the perfect dress for any occasion! Whether you are attending a
-          wedding, celebrating a special event, or simply looking to elevate
-          your everyday look, our collection offers a range of stylish dresses
-          designed to fit every moment. From elegant evening gowns to casual
-          chic options, we have something for every occasion and every style.
-        </p>
+        {/* One header per listing, so /sale lines up exactly as /dresses does. */}
+        {forSale ? (
+          <>
+            <h1 className="text-3xl font-bold tracking-tight text-gray-900">
+              Dresses to buy
+            </h1>
+            <p className="mt-4 max-w-xl text-sm text-gray-700">
+              Pre-loved designer dresses from our collection, yours to keep.
+              Posted anywhere in New Zealand.
+            </p>
+          </>
+        ) : (
+          <>
+            <h1 className="text-3xl font-bold tracking-tight text-gray-900">
+              A dress for any occassion
+            </h1>
+            <p className="mt-4 max-w-xl text-sm text-gray-700">
+              Find the perfect dress for any occasion! Whether you are attending a
+              wedding, celebrating a special event, or simply looking to elevate
+              your everyday look, our collection offers a range of stylish dresses
+              designed to fit every moment. From elegant evening gowns to casual
+              chic options, we have something for every occasion and every style.
+            </p>
+          </>
+        )}
       </div>
 
       {/* Filters */}

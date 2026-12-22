@@ -49,7 +49,20 @@ describe("GET /api/sanity/listing", () => {
         categories: ["ball"],
         sizes: ["M"],
       }),
+      "rental",
     );
+  });
+
+  it("lists dresses to rent unless told otherwise", async () => {
+    await call(listing, { query: { kind: "nonsense" } });
+
+    expect(getDressPage).toHaveBeenCalledWith(expect.anything(), "rental");
+  });
+
+  it("lists dresses to buy for kind=sale", async () => {
+    await call(listing, { query: { kind: "sale" } });
+
+    expect(getDressPage).toHaveBeenCalledWith(expect.anything(), "sale");
   });
 
   it("returns the page alongside the total the pager needs", async () => {

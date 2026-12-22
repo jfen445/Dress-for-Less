@@ -216,5 +216,5 @@ test("an empty cart says so instead of offering checkout", async ({ page, api })
 
   await page.goto("/cart");
 
-  await expect(page.getByText(/your rental cart is empty/i)).toBeVisible();
+  await expect(page.getByText(/your cart is empty/i)).toBeVisible();
 });

@@ -29,7 +29,9 @@ const ProductPage = ({ dress }: ProductPageProps) => {
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
       </Head>
-      <Product dress={dress} />
+      {/* Keyed so a soft navigation to another dress starts afresh rather
+          than keeping the last one's Rent/Buy mode and buyable sizes. */}
+      <Product key={dress._id} dress={dress} />
     </div>
   );
 };

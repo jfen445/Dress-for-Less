@@ -17,6 +17,8 @@ import { useRouter } from "next/router";
 import Spinner from "@/components/Spinner";
 import { useCartContext } from "@/context/CartContext";
 import { buildBooking } from "../buildBookingList";
+import { orderKindOfLines } from "../../../../lib/cart/cartLine";
+import { OrderKind } from "../../../../common/enums/OrderKind";
 
 interface IPaymentForm {
   clientSecret?: any;
@@ -37,6 +39,7 @@ const PaymentForm = ({
   const { userInfo } = useUserContext();
   const { refreshCart } = useCartContext();
   const { products, selectedCouponIds } = React.useContext(ProductContext);
+  const isPurchase = orderKindOfLines(products) === OrderKind.Sale;
   const stripe = useStripe();
   const elements = useElements();
   const [isLoading, setIsLoading] = React.useState(false);
@@ -174,7 +177,7 @@ const PaymentForm = ({
                   disabled={isLoading}
                   className="w-full rounded-md border border-transparent bg-indigo-600 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 focus:ring-offset-gray-50 sm:order-last sm:ml-6 sm:w-auto"
                 >
-                  Submit Booking
+                  {isPurchase ? "Complete purchase" : "Submit Booking"}
                 </Button>
                 <p className="mt-4 text-center text-sm text-gray-500 sm:mt-0 sm:text-left"></p>
               </div>

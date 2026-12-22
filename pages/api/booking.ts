@@ -55,6 +55,19 @@ import {
   type CutoffOverride,
 } from "../../lib/utils/deliveryRules";
 import { resolveRuralDeliveryStatus } from "../../lib/nzpost/client";
+import { OrderKind } from "../../common/enums/OrderKind";
+import { DeliveryType } from "../../common/enums/DeliveryType";
+import {
+  isRentable,
+  isSaleRow,
+  isSellable,
+  orderKindOf,
+} from "../../lib/dresses/listingType";
+import { SIZE_VALUES } from "../../lib/dresses/dressQuery";
+import { PaymentKind } from "../../common/enums/PaymentKind";
+import { SALE_BLOCKED_UNTIL } from "../../lib/utils/bookingWindow";
+import { saleWindow } from "../../lib/utils/saleAvailability";
+import { isSaleAvailable } from "../../lib/utils/checkBookingAvailability";
 
 const FREE_COUPON_CHECKOUT_PREFIX = "FREE_COUPON_";
 
@@ -113,13 +126,61 @@ export default async function handler(
       return res.status(401).json({ error: "Unauthorized" });
     }
 
-    const bookingPayload = req.body.booking as Booking;
-    const items = bookingPayload.items;
-    const paymentIntent = req.body.paymentIntent as string;
-    const couponIds = (req.body.couponIds as string[] | undefined) ?? [];
+    const bookingPayload = req.body?.booking as Booking;
+    const paymentIntent = req.body?.paymentIntent as string;
+    const couponIds = (req.body?.couponIds as string[] | undefined) ?? [];
+
+    if (!bookingPayload || !Array.isArray(bookingPayload.items)) {
+      return res.status(400).json({ message: "booking is required" });
+    }
+    // One order is all rentals or all purchases; the cart never mixes them.
+    const kind = orderKindOf(bookingPayload);
+    const isSale = kind === OrderKind.Sale;
 
     if (!paymentIntent) {
       return res.status(400).json({ message: "paymentIntent is required" });
+    }
+
+    // A purchase has no event: it occupies its copy from today, for ever. The
+    // date is set here rather than trusted from the body, so every later step
+    // (own holds, the written row) sees the same one.
+    const today = auckland.now().format("YYYY-MM-DD");
+    // Stored rows, stock keys and block-outs all use upper-case sizes, and
+    // rows are matched by exact size: an unchecked "m" would be judged against
+    // no rows at all, pass every availability check, and then block nothing.
+    const sized = (bookingPayload?.items ?? []).map((item) => ({
+      ...item,
+      size: String(item.size ?? "").toUpperCase(),
+    }));
+    if (
+      sized.length === 0 ||
+      sized.some((item) => !(SIZE_VALUES as readonly string[]).includes(item.size))
+    ) {
+      return res.status(400).json({ message: "Invalid size" });
+    }
+    const items = isSale
+      ? sized.map((item) => ({ ...item, dateBooked: today }))
+      : sized;
+
+    if (isSale) {
+      if (couponIds.length > 0) {
+        return res
+          .status(400)
+          .json({ message: "Coupons can't be used on purchases" });
+      }
+      if (items.some((item) => item.deliveryType !== DeliveryType.Delivery)) {
+        return res
+          .status(400)
+          .json({ message: "Purchases are delivery only" });
+      }
+      // One copy per dress and size per order: the availability check below
+      // looks at each line alone, so two lines for the last copy would both pass.
+      const lines = items.map((item) => `${item.dressId}:${item.size}`);
+      if (new Set(lines).size !== lines.length) {
+        return res
+          .status(400)
+          .json({ message: "Only one of each dress and size per purchase" });
+      }
     }
 
     const users = await findUser(session.user.email);
@@ -128,6 +189,42 @@ export default async function handler(
       return res.status(404).json({ message: "User not found" });
     }
     const reservingUserId = user._id.toString();
+
+    // The intent must be the caller's own and made for this kind of order, as
+    // the try-on reserve checks. Otherwise a leaked pi_ id lets one customer
+    // write their order over another's intent, which the pin below would then
+    // re-price and the other customer's card would pay for.
+    const isFreeCouponCheckout = paymentIntent.startsWith(
+      FREE_COUPON_CHECKOUT_PREFIX,
+    );
+    // Refusals are 409s with a message, not 403s: the client turns any
+    // 401/403 into a redirect to /login, which would explain nothing.
+    const startAgain = {
+      message:
+        "This payment can't be used for this order. Please check out again. You have not been charged.",
+    };
+    if (!isFreeCouponCheckout) {
+      let intent: Stripe.PaymentIntent;
+      try {
+        intent = await stripe.paymentIntents.retrieve(paymentIntent);
+      } catch (err) {
+        // An unknown or malformed id; nothing to reserve against.
+        console.error("Reserve could not retrieve its PaymentIntent", err);
+        return res.status(409).json(startAgain);
+      }
+      const intentOwner = intent.metadata?.email || intent.receipt_email;
+      if (intentOwner !== session.user.email) {
+        return res.status(409).json(startAgain);
+      }
+      const intentKind = intent.metadata?.kind ?? PaymentKind.Rental;
+      const expectedKind = isSale ? PaymentKind.Sale : PaymentKind.Rental;
+      if (intentKind !== expectedKind) {
+        return res.status(400).json({
+          message:
+            "This payment was set up for a different order. Please check out again. You have not been charged.",
+        });
+      }
+    }
 
     const now = auckland.now().toISOString();
     var errorResponse: String[] = [];
@@ -141,9 +238,11 @@ export default async function handler(
     // Admin overrides are read uncached, and their absence fails closed: an
     // override can loosen a cutoff as well as tighten it, so falling back to
     // the computed rule would be wrong in both directions.
-    let cutoffOverrides: CutoffOverride[];
+    // Purchases have no event date, so the gate has nothing to judge — and
+    // aren't failed closed by a Sanity outage that only affects rentals.
+    let cutoffOverrides: CutoffOverride[] = [];
     try {
-      cutoffOverrides = await getBookingCutoffs({ fresh: true });
+      if (!isSale) cutoffOverrides = await getBookingCutoffs({ fresh: true });
     } catch (err) {
       console.error("Failed to load booking cutoffs:", err);
       return res.status(503).json({
@@ -155,6 +254,7 @@ export default async function handler(
     const pastCutoff = items
       .filter(
         (item) =>
+          !isSale &&
           !isBookingAllowedForDate(
             item.dateBooked,
             item.deliveryType,
@@ -188,7 +288,16 @@ export default async function handler(
       if (!dress) {
         return res.status(404).json({ message: "Dress not found" });
       }
-      const price = Number(dress.price);
+      // Studio can change a dress's listing while it sits in a cart.
+      if (isSale ? !isSellable(dress) : !isRentable(dress)) {
+        return res.status(409).json({
+          message: isSale
+            ? "One or more of these dresses is no longer for sale. You have not been charged."
+            : "One or more of these dresses is no longer available to rent. You have not been charged.",
+          body: [distinctDressIds[index]],
+        });
+      }
+      const price = Number(isSale ? dress.salePrice : dress.price);
       if (!Number.isFinite(price)) {
         return res.status(500).json({ message: "Dress is missing a price" });
       }
@@ -211,6 +320,7 @@ export default async function handler(
       reservingUserId,
       items,
       paymentIntent,
+      isSale,
     );
     for (const hold of ownHolds) {
       await reconcileReservation(hold);
@@ -224,6 +334,24 @@ export default async function handler(
       const unavailable: String[] = [];
 
       for (const item of items) {
+        if (isSale) {
+          // From today for ever, so any future block-out or rental on this
+          // copy stands in the way (see lib/utils/saleAvailability.ts).
+          const blockedOut = await checkBlockOut(
+            item.dressId,
+            item.size as string,
+            today,
+            SALE_BLOCKED_UNTIL,
+          );
+          const available = await isSaleAvailable(
+            item.dressId,
+            item.size as string,
+            { excludePaymentIntent: paymentIntent, outranking, today },
+          );
+          if (blockedOut || !available) unavailable.push(item.dressId);
+          continue;
+        }
+
         const duplicates = (
           await checkDuplicateBooking(
             item.dressId,
@@ -278,10 +406,13 @@ export default async function handler(
       if (freedAny) errorResponse = await checkAvailability();
     }
 
+    const unavailableMessage = isSale
+      ? "One or more of these dresses is no longer available to buy in that size. You have not been charged."
+      : "One or more dresses have already been booked for the selected day.";
+
     if (errorResponse.length > 0) {
       return res.status(409).json({
-        message:
-          "One or more dresses have already been booked for the selected day.",
+        message: unavailableMessage,
         body: errorResponse,
       });
     }
@@ -365,14 +496,10 @@ export default async function handler(
       return res.status(status).json(body);
     };
 
-    const isFreeCouponCheckout = paymentIntent.startsWith(
-      FREE_COUPON_CHECKOUT_PREFIX,
-    );
-
     if (isFreeCouponCheckout) {
       const sumPrices =
         itemsSubtotal +
-        calculateShippingFee(hasDeliveryItem(items), isRuralDelivery);
+        calculateShippingFee(hasDeliveryItem(items), isRuralDelivery, kind);
       if (discountAmount < sumPrices) {
         return abandon(400, {
           message: "Coupons do not cover the total price",
@@ -387,8 +514,13 @@ export default async function handler(
       // extend a rental: there is no per-day price, so a client-supplied return
       // date would sell a month at the one-day rate and hold the dress out of
       // sale meanwhile. Admin-only until that pricing rule exists.
-      returnDate: calculateReturnDate(item.dateBooked, item.deliveryType),
-      ...calculateWindowForEvent(item.dateBooked, item.deliveryType),
+      // A sold copy never comes back: its window is open-ended.
+      ...(isSale
+        ? { returnDate: SALE_BLOCKED_UNTIL, ...saleWindow(today) }
+        : {
+            returnDate: calculateReturnDate(item.dateBooked, item.deliveryType),
+            ...calculateWindowForEvent(item.dateBooked, item.deliveryType),
+          }),
       deliveryType: String(item.deliveryType),
       address: item.address && {
         company: item.address?.company ?? "",
@@ -413,6 +545,7 @@ export default async function handler(
     const shippingFee = calculateShippingFee(
       hasDeliveryItem(bookingItems),
       isRuralDelivery,
+      kind,
     );
 
     // Floored at zero, because a flat coupon can be worth more than the cart it
@@ -493,6 +626,7 @@ export default async function handler(
       // row decides whose booking it is and whose coupon slot was spent, so it
       // has to come from the authenticated caller.
       userId: reservingUserId,
+      kind,
       items: bookingItems,
       totalPrice,
       billingAddress: {
@@ -561,8 +695,7 @@ export default async function handler(
       // The intent is deliberately left alive: nothing was charged, and the
       // customer needs it to retry with a different date.
       return abandon(409, {
-        message:
-          "One or more dresses have already been booked for the selected day.",
+        message: unavailableMessage,
         body: contested,
       });
     }
@@ -582,6 +715,12 @@ export default async function handler(
         return res
           .status(404)
           .send("The booking with the given ID was not found.");
+      // A rental edit would give a sale a real return date and quietly put
+      // the sold copy back into rental stock.
+      if (isSaleRow(existingBooking))
+        return res
+          .status(409)
+          .json({ message: "Sales are managed from the Sales tab" });
 
       const {
         items: itemsPayload,
@@ -700,7 +839,13 @@ export default async function handler(
           item.size,
           item.dateBooked,
           deliveryType,
-          { excludeBookingId: bookingId, alsoConsider: bookingItems, returnDate },
+          {
+            excludeBookingId: bookingId,
+            alsoConsider: bookingItems,
+            returnDate,
+            // Existing bookings stay editable after Studio stops renting the dress.
+            ignoreListing: true,
+          },
         );
         if (!available) {
           return res.status(409).json({
@@ -723,6 +868,12 @@ export default async function handler(
           Number.isFinite(Number(item.price))
             ? Number(item.price)
             : parseInt(dress.price);
+        // A Sell only dress has no rental price to fall back to.
+        if (!Number.isFinite(price)) {
+          return res.status(400).json({
+            message: "This dress has no rental price; enter the price to charge",
+          });
+        }
         const { blockedFrom, blockedUntil } = calculateWindowForRange(
           item.dateBooked,
           returnDate,
@@ -786,6 +937,15 @@ export default async function handler(
       return res
         .status(404)
         .send("The booking with the given ID was not found.");
+    if (isSaleRow(booking))
+      return res
+        .status(409)
+        .json({ message: "Sales are managed from the Sales tab" });
+    // Nor can a rental be turned into one here.
+    if (bookingObj && "kind" in bookingObj)
+      return res
+        .status(400)
+        .json({ message: "A booking's kind can't be changed" });
 
     for (let key in bookingObj) {
       booking[key] = bookingObj[key];
@@ -813,6 +973,12 @@ export default async function handler(
       return res
         .status(404)
         .send("The booking with the given ID was not found.");
+    // A sale, paid or not, is cancelled from the Sales tab: an unpaid one is a
+    // live PaymentIntent only reconcileReservation may destroy.
+    if (isSaleRow(booking))
+      return res
+        .status(409)
+        .json({ message: "Sales are managed from the Sales tab" });
 
     if (itemId) {
       await removeBookingItem(bookingId, itemId);

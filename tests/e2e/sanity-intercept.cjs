@@ -60,7 +60,26 @@ function resultFor(url) {
   if (query.includes("_id == $id")) {
     const requested = (url.searchParams.get("$id") || "").replace(/^"|"$/g, "");
     // Echo the id that was asked for, so any dress id resolves rather than 404s.
-    return { ...dress, _id: requested || dress._id };
+    // Ids starting "sale-" are for sale as well as rent; "unlisted-" are Sell
+    // only with no sale price, so offered neither way; "norrp-" are rent and
+    // sell with no RRP; "qty-" have two M and one L but only one M for sale
+    // (sale.spec.ts).
+    return {
+      ...dress,
+      _id: requested || dress._id,
+      ...(requested.startsWith("sale-")
+        ? { listingType: "rentSell", salePrice: 240, saleQuantity: { m: 1, l: 1 } }
+        : {}),
+      ...(requested.startsWith("norrp-")
+        ? { listingType: "rentSell", salePrice: 240, saleQuantity: { m: 1, l: 1 }, rrp: null }
+        : {}),
+      ...(requested.startsWith("qty-")
+        ? { listingType: "rentSell", salePrice: 240, m: 2, l: 1, saleQuantity: { m: 1 } }
+        : {}),
+      ...(requested.startsWith("unlisted-")
+        ? { listingType: "sell", price: null, salePrice: null }
+        : {}),
+    };
   }
 
   // getDressPage asks for the slice and the count in one object projection.

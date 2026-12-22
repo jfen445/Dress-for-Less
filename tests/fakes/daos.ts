@@ -58,7 +58,7 @@ export class BookingSchema {
     const existing = db.bookings.find((b) => matchesFilter(b, filter));
 
     if (existing) {
-      Object.assign(existing, update);
+      Object.assign(existing, (update as any).$set ?? update);
       return { matchedCount: 1, modifiedCount: 1, upsertedCount: 0 };
     }
 
@@ -90,6 +90,10 @@ export class BookingSchema {
 
   static async findById(id: string) {
     return db.bookings.find((b) => b._id === id) ?? null;
+  }
+
+  static async findOne(filter: Record<string, any>) {
+    return db.bookings.find((b) => matchesFilter(b, filter)) ?? null;
   }
 
   static async findByIdAndUpdate(
@@ -226,8 +230,9 @@ export const tryOnAvailabilityDao = {
 // -------------------------------------- cart-dao / orderNumber / email stubs
 
 export const removeItemFromCartByFields = vi.fn(async () => undefined);
+export const removeSaleItemFromCart = vi.fn(async () => undefined);
 
-export const cartDao = { removeItemFromCartByFields };
+export const cartDao = { removeItemFromCartByFields, removeSaleItemFromCart };
 
 let orderNumberSequence = 1000;
 export const getNextOrderNumber = vi.fn(async () => ++orderNumberSequence);
@@ -266,6 +271,7 @@ async function getBookingAvailabilityByDress(
         .filter((item) => item.dressId === dressId)
         .map((item) => ({
           bookingId: b._id,
+          kind: (b as any).kind,
           orderNumber: b.orderNumber,
           paymentIntent: b.paymentIntent,
           paymentSuccess: b.paymentSuccess,
@@ -304,6 +310,7 @@ async function findOwnBookingHolds(
   userId: string,
   items: { dressId: string; size?: string; dateBooked: string }[],
   excludePaymentIntent: string,
+  sale = false,
 ): Promise<string[]> {
   if (items.length === 0) return [];
 
@@ -311,6 +318,7 @@ async function findOwnBookingHolds(
     .filter(
       (b) =>
         b.userId === userId &&
+        (b.kind === "sale") === sale &&
         b.paymentSuccess !== true &&
         b.reservedAt != null &&
         b.paymentIntent !== excludePaymentIntent &&
@@ -319,7 +327,7 @@ async function findOwnBookingHolds(
             (query) =>
               query.dressId === row.dressId &&
               query.size === row.size &&
-              query.dateBooked === row.dateBooked,
+              (sale || query.dateBooked === row.dateBooked),
           ),
         ),
     )
@@ -363,6 +371,7 @@ async function getBookingsByDateRange(startDate: string, endDate: string) {
     .filter(
       (b) =>
         b.paymentSuccess === true &&
+        b.kind !== "sale" &&
         b.items.some(
           (item) =>
             item.returnDate != null &&
@@ -531,8 +540,8 @@ export const sanityQuery = {
   getDressPricing: async (dressId: string) => {
     const dress = db.dresses.get(dressId);
     if (!dress) return null;
-    const { _id, price, xs, s, m, l, xl } = dress;
-    return { _id, price, xs, s, m, l, xl };
+    const { _id, price, salePrice, listingType, saleQuantity, xs, s, m, l, xl } = dress as any;
+    return { _id, price, salePrice, listingType, saleQuantity, xs, s, m, l, xl };
   },
 };
 
@@ -560,6 +569,7 @@ export function resetDaoSpies() {
   );
   tryOnSlotIndexViolation.active = false;
   removeItemFromCartByFields.mockClear();
+  removeSaleItemFromCart.mockClear();
   getNextOrderNumber.mockClear();
   orderNumberSequence = 1000;
   sendEmail.mockClear();

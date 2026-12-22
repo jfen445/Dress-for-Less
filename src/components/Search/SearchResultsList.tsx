@@ -4,6 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { DressType } from "../../../common/types";
 import { sizedImageUrl } from "../../../sanity/lib/image";
+import { isRentable } from "../../../lib/dresses/listingType";
 
 interface Props {
   results: DressType[];
@@ -25,7 +26,11 @@ const SearchResultsList = ({ results, onSelect, emptyQuery }: Props) => {
       {results.map((dress) => (
         <li key={dress._id}>
           <Link
-            href={`/dresses/products/${dress._id}`}
+            href={
+              isRentable(dress)
+                ? `/dresses/products/${dress._id}`
+                : `/dresses/products/${dress._id}?mode=buy`
+            }
             onClick={onSelect}
             className="flex items-center gap-3 px-4 py-3 hover:bg-gray-50"
           >
@@ -41,7 +46,10 @@ const SearchResultsList = ({ results, onSelect, emptyQuery }: Props) => {
                 {dress.name}
               </p>
               <p className="text-xs text-gray-500 truncate">{dress.brand}</p>
-              <p className="text-xs text-gray-500">${dress.price}</p>
+              {/* A Sell only dress has no rental price. */}
+              <p className="text-xs text-gray-500">
+                {isRentable(dress) ? `$${dress.price}` : `Buy $${dress.salePrice}`}
+              </p>
             </div>
           </Link>
         </li>

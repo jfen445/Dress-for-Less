@@ -7,6 +7,7 @@ import { DressType } from "../../../../common/types";
 import { useDressContext } from "@/context/DressContext";
 import Pagination from "./Pagination";
 import { sizedImageUrl } from "../../../../sanity/lib/image";
+import { OrderKind } from "../../../../common/enums/OrderKind";
 
 const GRID_CLASSES =
   "grid grid-cols-2 gap-x-4 gap-y-10 sm:grid-cols-2 sm:gap-x-6 lg:grid-cols-3 xl:gap-x-8";
@@ -29,8 +30,9 @@ const DressGridSkeleton = ({ count }: { count: number }) => (
 );
 
 const DressGrid = () => {
-  const { items, query, totalPages, isLoading, isError, setPage } =
+  const { items, query, totalPages, isLoading, isError, setPage, kind } =
     useDressContext();
+  const forSale = kind === OrderKind.Sale;
   const gridTopRef = React.useRef<HTMLDivElement>(null);
 
   const handlePageChange = (page: number) => {
@@ -59,7 +61,12 @@ const DressGrid = () => {
           {items.map((dress: DressType) => (
             <Link
               key={dress._id}
-              href={`/dresses/products/${dress._id}`}
+              // From /sale, the product page opens on its Buy tab.
+              href={
+                forSale
+                  ? `/dresses/products/${dress._id}?mode=buy`
+                  : `/dresses/products/${dress._id}`
+              }
               className="group"
             >
               <div className="relative aspect-[3/4] w-full overflow-hidden rounded-lg">
@@ -74,7 +81,7 @@ const DressGrid = () => {
               <div className="mt-4">
                 <div className="flex items-center justify-between text-sm text-gray-500">
                   <p>{dress.brand}</p>
-                  <p>${dress.price}</p>
+                  <p>${forSale ? dress.salePrice : dress.price}</p>
                 </div>
                 <h3 className="text-base font-medium text-gray-900">
                   {dress.name}

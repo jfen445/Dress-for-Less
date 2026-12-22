@@ -23,6 +23,14 @@ import { useCartContext } from "@/context/CartContext";
 import Tooltip from "@/components/Tooltip";
 import Link from "next/link";
 import { useGlobalContext } from "@/context/GlobalContext";
+import { useRouter } from "next/router";
+import { isRentable, isSellable, saleQuotas } from "../../../lib/dresses/listingType";
+import { cartLineKey } from "../../../lib/cart/cartLine";
+import { OrderKind } from "../../../common/enums/OrderKind";
+import useBuyableSizes from "@/hooks/useBuyableSizes";
+import { RURAL_SURCHARGE, SALE_SHIPPING_FEE } from "../../../lib/utils/deliveryRules";
+
+type Mode = "rent" | "buy";
 
 interface ProductProps {
   dress: DressType;
@@ -45,6 +53,29 @@ const Product = ({ dress }: ProductProps) => {
     show: false,
   });
   const [isLoading, setIsLoading] = React.useState<boolean>(false);
+
+  // Rent or Buy. A Rent & Sell dress offers both; links from /sale arrive with
+  // ?mode=buy. A Sell only dress has no Rent tab at all.
+  const router = useRouter();
+  const canRent = isRentable(dress);
+  const canBuy = isSellable(dress);
+  // Neither: a Sell only dress with no sale price. Studio should prevent it.
+  const offered = canRent || canBuy;
+  // RRP is optional in Studio; a blank one (or a zero) shows nothing rather than "RRP: $".
+  const hasRrp = typeof dress?.rrp === "number" && dress.rrp > 0;
+  const [mode, setMode] = React.useState<Mode>(canRent ? "rent" : "buy");
+  const isBuying = mode === "buy";
+
+  // The Calendar unmounts in Buy mode and comes back blank, so a date kept
+  // across the switch would be invisible yet still go into the cart, possibly
+  // for a size Buy mode changed. Start the rental over instead.
+  React.useEffect(() => {
+    setSelectedDate("");
+  }, [mode]);
+
+  React.useEffect(() => {
+    if (router.isReady && router.query.mode === "buy" && canBuy) setMode("buy");
+  }, [router.isReady, router.query.mode, canBuy]);
 
   const sizes = React.useMemo<Sizes>(() => {
     const dressSizes = (({ xs, s, m, l, xl }) => ({
@@ -81,29 +112,53 @@ const Product = ({ dress }: ProductProps) => {
     return obj;
   }, [sizes]);
 
+  const buyable = useBuyableSizes(
+    dress._id,
+    sizes,
+    saleQuotas(dress),
+    canBuy && isBuying,
+  );
+
+  // Only the sizes for sale (Studio's "For sale"); buyableSizes leaves out the rest.
+  const buySizes = buyable ? Object.keys(buyable) : [];
+
+  // Land on a size that can actually be bought, or none.
+  React.useEffect(() => {
+    if (!isBuying || !buyable || buyable[size]) return;
+    setSize(Object.keys(buyable).find((option) => buyable[option]) ?? "");
+  }, [isBuying, buyable, size]);
+
   React.useEffect(() => {
     if (isAddedToCart) setIsAddedToCart(false);
-  }, [selectedDate, size, deliveryType, isAddedToCart]);
+  }, [selectedDate, size, deliveryType, isAddedToCart, mode]);
 
   // A guest's item carries no userId — CartContext stamps one on when it syncs
   // the local cart into the account at sign-in.
-  const buildCartItem = (userId?: string): CartType => ({
-    dressId: dress._id,
-    userId,
-    dateBooked: selectedDate,
-    size: size,
-    deliveryType: deliveryType,
-  });
+  // A purchase line has no date and is always posted.
+  const buildCartItem = (userId?: string): CartType =>
+    isBuying
+      ? {
+          kind: OrderKind.Sale,
+          dressId: dress._id,
+          userId,
+          dateBooked: "",
+          size,
+          deliveryType: DeliveryType.Delivery,
+        }
+      : {
+          dressId: dress._id,
+          userId,
+          dateBooked: selectedDate,
+          size: size,
+          deliveryType: deliveryType,
+        };
 
   const addDressToLocalCart = () => {
     const localCart = getItems() || ([] as CartType[]);
     const cartItem = buildCartItem();
 
     const itemAlreadyInCart = localCart.some(
-      (item) =>
-        item.dressId === cartItem.dressId &&
-        item.dateBooked === cartItem.dateBooked &&
-        item.size === cartItem.size,
+      (item) => cartLineKey(item) === cartLineKey(cartItem),
     );
 
     if (itemAlreadyInCart) {
@@ -317,12 +372,27 @@ const Product = ({ dress }: ProductProps) => {
             </h2>
 
             <div className="flex items-center">
-              <p className="text-lg text-gray-900 sm:text-xl">
-                ${dress?.price}{" "}
-                <text className="text-xs text-gray-400">
-                  RRP: ${dress?.rrp}
-                </text>
-              </p>
+              {!offered ? (
+                <p className="text-lg text-gray-500 sm:text-xl">
+                  Not currently available
+                </p>
+              ) : isBuying ? (
+                <p className="text-lg text-gray-900 sm:text-xl">
+                  ${dress?.salePrice}{" "}
+                  {hasRrp && (
+                    <span className="text-xs text-gray-400">
+                      RRP: <span className="line-through">${dress?.rrp}</span>
+                    </span>
+                  )}
+                </p>
+              ) : (
+                <p className="text-lg text-gray-900 sm:text-xl">
+                  ${dress?.price}{" "}
+                  {hasRrp && (
+                    <span className="text-xs text-gray-400">RRP: ${dress?.rrp}</span>
+                  )}
+                </p>
+              )}
             </div>
 
             <div className="mt-4 space-y-6">
@@ -447,23 +517,83 @@ const Product = ({ dress }: ProductProps) => {
             {/* <ImageSelector images={images} classname="md:hidden py-10" /> */}
             <CoverFlow images={images} classname="lg:hidden" />
 
-            <Dropdown />
+            {canRent && canBuy && (
+              <div className="mt-6 flex gap-3" role="group" aria-label="Rent or buy">
+                <Button
+                  type="button"
+                  variant={!isBuying ? "primary" : "tertiary"}
+                  aria-pressed={!isBuying}
+                  onClick={() => setMode("rent")}
+                >
+                  Rent ${dress.price}
+                </Button>
+                <Button
+                  type="button"
+                  variant={isBuying ? "primary" : "tertiary"}
+                  aria-pressed={isBuying}
+                  onClick={() => setMode("buy")}
+                >
+                  Buy ${dress.salePrice}
+                </Button>
+              </div>
+            )}
 
-            <DeliverySelector />
+            {!offered ? null : isBuying ? (
+              <div>
+                <label
+                  htmlFor="buy-size"
+                  className="block text-sm font-medium leading-6 text-gray-900 mt-4"
+                >
+                  Select a size
+                </label>
+                <select
+                  id="buy-size"
+                  name="buy-size"
+                  value={size}
+                  disabled={!buyable}
+                  onChange={(e) => setSize(e.target.value)}
+                  className="mt-2 block w-full rounded-md border-0 py-1.5 pl-3 pr-10 text-gray-900 ring-1 ring-inset ring-gray-300 sm:text-sm sm:leading-6"
+                >
+                  {!buyable && <option value="">Checking availability…</option>}
+                  {buyable &&
+                    buySizes.map((option) => (
+                      <option key={option} value={option} disabled={!buyable[option]}>
+                        {buyable[option] ? option : `${option} - not available to buy`}
+                      </option>
+                    ))}
+                </select>
+                {buyable && !buySizes.some((option) => buyable[option]) && (
+                  <p className="mt-2 text-sm text-gray-500">
+                    No sizes of this dress are available to buy right now.
+                  </p>
+                )}
+                <p className="mt-4 text-xs text-gray-500">
+                  Yours to keep. Posted anywhere in New Zealand for $
+                  {SALE_SHIPPING_FEE.toFixed(2)} (+${RURAL_SURCHARGE.toFixed(2)} rural delivery).
+                </p>
+              </div>
+            ) : (
+              <>
+                <Dropdown />
 
-            <Calendar
-              setSelectedDate={setSelectedDate}
-              sizes={sizes}
-              selectedSize={size}
-              deliveryType={deliveryType}
-              dressId={dress._id}
-            />
+                <DeliverySelector />
+
+                <Calendar
+                  setSelectedDate={setSelectedDate}
+                  sizes={sizes}
+                  selectedSize={size}
+                  deliveryType={deliveryType}
+                  dressId={dress._id}
+                />
+              </>
+            )}
 
             <div className="mt-10">
               <Button
                 className="flex w-full items-center justify-center"
                 disabled={
-                  selectedDate === "" ||
+                  !offered ||
+                  (isBuying ? !buyable?.[size] : selectedDate === "") ||
                   size == "" ||
                   isAddedToCart ||
                   isLoading
@@ -474,7 +604,7 @@ const Product = ({ dress }: ProductProps) => {
               </Button>
             </div>
 
-            {holidayEnabled && (
+            {holidayEnabled && !isBuying && (
               <p className="mt-6 rounded-md bg-rose-50 px-4 py-3 text-sm text-gray-700">
                 Booking for Christmas or New Year&apos;s? Please refer to our{" "}
                 <Link

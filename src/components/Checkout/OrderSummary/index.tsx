@@ -18,9 +18,11 @@ import {
   calculateShippingFee,
   hasDeliveryItem,
   RURAL_SURCHARGE,
-  SHIPPING_FEE,
+  baseShippingFee,
 } from "../../../../lib/utils/deliveryRules";
 import { DeliveryType } from "../../../../common/enums/DeliveryType";
+import { isSaleLine, orderKindOfLines } from "../../../../lib/cart/cartLine";
+import { OrderKind } from "../../../../common/enums/OrderKind";
 
 const OrderSummary = () => {
   const { userInfo } = useUserContext();
@@ -35,12 +37,13 @@ const OrderSummary = () => {
   } = React.useContext(ProductContext);
 
   const isRuralDelivery = validatedAddress?.isRuralDelivery ?? false;
+  const kind = orderKindOfLines(products) ?? OrderKind.Rental;
 
   // Display-only: the base shipping line, shown separately from the rural
   // surcharge line below so the two don't visually double up.
   const baseShippingCost = React.useCallback(() => {
-    return hasDeliveryItem(products) ? SHIPPING_FEE.toFixed(2) : "0.00";
-  }, [products]);
+    return hasDeliveryItem(products) ? baseShippingFee(kind).toFixed(2) : "0.00";
+  }, [products, kind]);
 
   // Total shipping-related fee (base + rural surcharge, if any) — used for
   // the actual total/Stripe amount, not for display.
@@ -48,8 +51,9 @@ const OrderSummary = () => {
     return calculateShippingFee(
       hasDeliveryItem(products),
       isRuralDelivery,
+      kind,
     ).toFixed(2);
-  }, [products, isRuralDelivery]);
+  }, [products, isRuralDelivery, kind]);
 
   React.useEffect(() => {
     if (!userInfo?._id) return;
@@ -133,9 +137,11 @@ const OrderSummary = () => {
                 <div className="flex-auto space-y-1">
                   <h3>{product.name}</h3>
                   <p className="text-gray-500">{product.size}</p>
-                  <p className="text-gray-500">
-                    {formatDate(product.dateBooked)}
-                  </p>
+                  {!isSaleLine(product) && (
+                    <p className="text-gray-500">
+                      {formatDate(product.dateBooked)}
+                    </p>
+                  )}
                   <p className="text-gray-500">
                     {formatDeliveryType(product.deliveryType)}
                   </p>

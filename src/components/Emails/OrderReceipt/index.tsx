@@ -23,6 +23,8 @@ const baseUrl = process.env.NEXT_BASE_URL
 
 interface IOrderReceipt {
   orderReceipt: OrderReceipt[];
+  // A purchase: no event or return date, always posted.
+  purchase?: boolean;
 }
 
 const isPickupLed = (deliveryType: string) =>
@@ -32,15 +34,22 @@ const isPickupLed = (deliveryType: string) =>
 const deliveryMethodLabel = (deliveryType: string) =>
   isPickupLed(deliveryType) ? "Albany pickup" : "Postage";
 
-const OrderReceiptEmail = ({ orderReceipt }: IOrderReceipt) => {
+const OrderReceiptEmail = ({
+  orderReceipt,
+  purchase = false,
+}: IOrderReceipt) => {
   const orderDetails = orderReceipt[0];
-  const pickup = isPickupLed(orderDetails.deliveryType);
+  const pickup = !purchase && isPickupLed(orderDetails.deliveryType);
 
   return (
     <Html>
       <Head />
       <Body style={main}>
-        <Preview>Your Dress for Less booking is confirmed</Preview>
+        <Preview>
+          {purchase
+            ? "Your Dress for Less order is confirmed"
+            : "Your Dress for Less booking is confirmed"}
+        </Preview>
         <Container style={container}>
           <Section style={logoSection}>
             <Img
@@ -53,45 +62,63 @@ const OrderReceiptEmail = ({ orderReceipt }: IOrderReceipt) => {
           </Section>
           <Hr style={hr} />
 
-          <Section style={body}>
-            <Text style={heading}>Your booking is confirmed</Text>
-            <Text style={p}>
-              Thank you for booking with Dress for Less! Your dress has been
-              secured for your selected event date.
-            </Text>
-            {pickup ? (
+          {purchase ? (
+            <Section style={body}>
+              <Text style={heading}>Your order is confirmed</Text>
               <Text style={p}>
-                Please check your dress, size and event date below. If
-                anything is incorrect, please contact us as soon as possible
-                so we can update your booking.
+                Thank you for shopping with Dress for Less! The dress below is
+                now yours to keep.
               </Text>
-            ) : (
               <Text style={p}>
-                Please check your dress, size, event date and delivery
-                address below. If anything is incorrect, please contact us as
-                soon as possible so we can update your booking.
+                Please check your dress, size and delivery address below. If
+                anything is incorrect, please contact us as soon as possible.
               </Text>
-            )}
-            {pickup ? (
               <Text style={p}>
-                We&apos;ll email your pickup instructions the day before your
-                dress is available for collection. This will include the
-                Albany pickup address, collection time and return
-                information.
+                We&apos;ll post your order shortly. Once your parcel has been
+                scanned by NZ Post, you&apos;ll receive an email with your
+                tracking information.
               </Text>
-            ) : (
+            </Section>
+          ) : (
+            <Section style={body}>
+              <Text style={heading}>Your booking is confirmed</Text>
               <Text style={p}>
-                We&apos;ll prepare and dispatch your order during the week of
-                your event. Once your parcel has been scanned by NZ Post,
-                you&apos;ll receive an email with your tracking information.
+                Thank you for booking with Dress for Less! Your dress has been
+                secured for your selected event date.
               </Text>
-            )}
-            <Text style={p}>
-              We hope you have an amazing time at your event and love wearing
-              your chosen dress! For any questions about your booking, please
-              get in touch with us.
-            </Text>
-          </Section>
+              {pickup ? (
+                <Text style={p}>
+                  Please check your dress, size and event date below. If
+                  anything is incorrect, please contact us as soon as possible
+                  so we can update your booking.
+                </Text>
+              ) : (
+                <Text style={p}>
+                  Please check your dress, size, event date and delivery address
+                  below. If anything is incorrect, please contact us as soon as
+                  possible so we can update your booking.
+                </Text>
+              )}
+              {pickup ? (
+                <Text style={p}>
+                  We&apos;ll email your pickup instructions the day before your
+                  dress is available for collection. This will include the
+                  Albany pickup address, collection time and return information.
+                </Text>
+              ) : (
+                <Text style={p}>
+                  We&apos;ll prepare and dispatch your order during the week of
+                  your event. Once your parcel has been scanned by NZ Post,
+                  you&apos;ll receive an email with your tracking information.
+                </Text>
+              )}
+              <Text style={p}>
+                We hope you have an amazing time at your event and love wearing
+                your chosen dress! For any questions about your booking, please
+                get in touch with us.
+              </Text>
+            </Section>
+          )}
 
           {!pickup && orderDetails.address && (
             <>
@@ -144,24 +171,35 @@ const OrderReceiptEmail = ({ orderReceipt }: IOrderReceipt) => {
                       <br />
                       {item.size}
                     </Text>
-                    <Text style={bookingDetail}>
-                      <span style={bookingDetailLabel}>Event date</span>
-                      <br />
-                      {dayjs(item.dateBooked).format("dddd, D MMMM YYYY")}
-                    </Text>
-                    {/* On every booking, not just an extended one: the return
+                    {purchase ? (
+                      <Text style={{ ...bookingDetail, marginBottom: 0 }}>
+                        <span style={bookingDetailLabel}>Price</span>
+                        <br />${item.price}
+                      </Text>
+                    ) : (
+                      <>
+                        <Text style={bookingDetail}>
+                          <span style={bookingDetailLabel}>Event date</span>
+                          <br />
+                          {dayjs(item.dateBooked).format("dddd, D MMMM YYYY")}
+                        </Text>
+                        {/* On every booking, not just an extended one: the return
                         date always falls after the event date, so there is no
                         case where this repeats the row above. */}
-                    <Text style={bookingDetail}>
-                      <span style={bookingDetailLabel}>Return by</span>
-                      <br />
-                      {dayjs(item.returnDate).format("dddd, D MMMM YYYY")}
-                    </Text>
-                    <Text style={{ ...bookingDetail, marginBottom: 0 }}>
-                      <span style={bookingDetailLabel}>Delivery method</span>
-                      <br />
-                      {deliveryMethodLabel(item.deliveryType)}
-                    </Text>
+                        <Text style={bookingDetail}>
+                          <span style={bookingDetailLabel}>Return by</span>
+                          <br />
+                          {dayjs(item.returnDate).format("dddd, D MMMM YYYY")}
+                        </Text>
+                        <Text style={{ ...bookingDetail, marginBottom: 0 }}>
+                          <span style={bookingDetailLabel}>
+                            Delivery method
+                          </span>
+                          <br />
+                          {deliveryMethodLabel(item.deliveryType)}
+                        </Text>
+                      </>
+                    )}
                   </Column>
                 </Row>
               </Section>

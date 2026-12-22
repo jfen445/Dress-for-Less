@@ -1,8 +1,10 @@
 import { NextApiRequest, NextApiResponse } from "next";
 import { getDressPage } from "../../../sanity/sanity.query";
 import { parseDressQuery } from "../../../lib/dresses/dressQuery";
+import { OrderKind } from "../../../common/enums/OrderKind";
 
 // One page of the catalogue: /api/sanity/listing?page=&pageSize=&sort=&filter=
+// &kind=sale lists what can be bought (/sale) instead of what can be rented.
 //
 // Vercel's CDN keys on the full URL, so each filter/sort/page combination gets
 // its own cache entry and Sanity still only sees each one hourly at most.
@@ -16,9 +18,10 @@ export default async function handler(
   }
 
   const query = parseDressQuery(req.query);
+  const kind = req.query.kind === OrderKind.Sale ? OrderKind.Sale : OrderKind.Rental;
 
   try {
-    const { items, total } = await getDressPage(query);
+    const { items, total } = await getDressPage(query, kind);
 
     res.setHeader(
       "Cache-Control",

@@ -51,7 +51,7 @@ const address = {
   postCode: "1010",
 };
 
-function renderForm() {
+function renderForm(line: Record<string, unknown> = {}) {
   const value = {
     products: [
       {
@@ -60,6 +60,7 @@ function renderForm() {
         size: "M",
         dateBooked: "2026-07-10",
         deliveryType: "Delivery",
+        ...line,
       },
     ],
     selectedCouponIds: ["coupon-1"],
@@ -220,5 +221,21 @@ describe("when Stripe isn't usable", () => {
     await waitFor(() => expect(retrievePaymentIntent).toHaveBeenCalled());
     expect(reserveBooking).not.toHaveBeenCalled();
     expect(confirmPayment).not.toHaveBeenCalled();
+  });
+});
+
+// The button says what the customer is committing to: a purchase isn't a booking.
+describe("the submit button", () => {
+  it("submits a booking for a rental", () => {
+    renderForm();
+
+    expect(screen.getByRole("button", { name: "Submit Booking" })).toBeInTheDocument();
+  });
+
+  it("completes a purchase for a sale", () => {
+    renderForm({ kind: "sale", dateBooked: undefined });
+
+    expect(screen.getByRole("button", { name: "Complete purchase" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /booking/i })).toBeNull();
   });
 });

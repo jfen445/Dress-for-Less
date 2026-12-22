@@ -12,6 +12,7 @@ import {
   type FakeBooking,
 } from "../fakes/db";
 import { paymentIntents, resetStripe } from "../fakes/stripe";
+import { SALE_BLOCKED_UNTIL } from "../../lib/utils/bookingWindow";
 import {
   claimCoupon,
   getBookingCutoffs,
@@ -77,6 +78,7 @@ async function reserve(
     items?: Record<string, unknown>[];
     paymentIntent?: string;
     couponIds?: string[];
+    kind?: string;
   } = {},
 ) {
   const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
@@ -85,6 +87,7 @@ async function reserve(
       paymentIntent: over.paymentIntent ?? PAYMENT_INTENT,
       couponIds: over.couponIds ?? [],
       booking: {
+        ...(over.kind ? { kind: over.kind } : {}),
         userId: "client-supplied-and-ignored",
         items: over.items ?? [item()],
         billingAddress: {
@@ -565,5 +568,414 @@ describe("rural delivery", () => {
 
     expect(status).toBe(200);
     expect(bookingFor(PAYMENT_INTENT)!.totalPrice).toBe(DRESS_PRICE);
+  });
+});
+
+describe("purchases", () => {
+  const SALE_PRICE = 200;
+  // One-way postage: half the rental fee.
+  const SALE_SHIPPING = 7.5;
+  const SALE_TOTAL_CENTS = (SALE_PRICE + SALE_SHIPPING) * 100;
+  // Mon 1 June 2026 in Auckland: the day the sale's window opens.
+  const TODAY = "2026-06-01";
+  let saleDressId: string;
+
+  // The client's event date is deliberately bogus: a purchase has none, and
+  // the server must stamp today rather than believe one.
+  const saleItem = (over: Record<string, unknown> = {}) =>
+    item({ dressId: saleDressId, dateBooked: "2030-01-01", ...over });
+
+  const buy = (over: Parameters<typeof reserve>[0] = {}) =>
+    reserve({ kind: "sale", items: [saleItem()], ...over });
+
+  beforeEach(() => {
+    saleDressId = seedDress({
+      price: String(DRESS_PRICE),
+      salePrice: SALE_PRICE,
+      listingType: "rentSell",
+      m: 1,
+      saleQuantity: { m: 1 },
+    } as any)._id;
+    resetStripe(SALE_TOTAL_CENTS, { email: "customer@example.com", kind: "sale" });
+  });
+
+  const paidRental = (blockedFrom: string, blockedUntil: string) =>
+    seedBooking({
+      paymentSuccess: true,
+      reservedAt: "2026-05-01T00:00:00.000Z",
+      items: [
+        {
+          dressId: saleDressId,
+          size: "M",
+          dateBooked: blockedFrom,
+          deliveryType: "Delivery",
+          blockedFrom,
+          blockedUntil,
+          price: DRESS_PRICE,
+        },
+      ],
+    });
+
+  it("writes an unpaid sale hold that blocks its copy for ever", async () => {
+    const { status } = await buy();
+    expect(status).toBe(200);
+
+    const row = bookingFor(PAYMENT_INTENT)!;
+    expect(row.kind).toBe("sale");
+    expect(row.paymentSuccess).toBe(false);
+    expect(row.items[0]).toMatchObject({
+      dateBooked: TODAY,
+      blockedFrom: TODAY,
+      blockedUntil: SALE_BLOCKED_UNTIL,
+      returnDate: SALE_BLOCKED_UNTIL,
+    });
+  });
+
+  it("prices from the sale price, plus shipping", async () => {
+    await buy();
+
+    const row = bookingFor(PAYMENT_INTENT)!;
+    expect(row.items[0].price).toBe(SALE_PRICE);
+    expect(row.totalPrice).toBe(SALE_PRICE + SALE_SHIPPING);
+  });
+
+  it("refuses coupons before taking a slot or writing anything", async () => {
+    const coupon = seedCoupon({ userId, discountAmount: 10 });
+
+    expect((await buy({ couponIds: [coupon._id] })).status).toBe(400);
+    expect(claimCoupon).not.toHaveBeenCalled();
+    expect(db.bookings).toHaveLength(0);
+  });
+
+  it("refuses Pickup", async () => {
+    const { status } = await buy({
+      items: [saleItem({ deliveryType: "Pickup", address: null })],
+    });
+
+    expect(status).toBe(400);
+    expect(db.bookings).toHaveLength(0);
+  });
+
+  // Each line is checked alone, so two lines for the last copy would both pass.
+  it("refuses two lines for the same dress and size", async () => {
+    expect((await buy({ items: [saleItem(), saleItem()] })).status).toBe(400);
+  });
+
+  it("refuses to sell a rental-only dress", async () => {
+    const { status } = await buy({ items: [saleItem({ dressId })] });
+
+    expect(status).toBe(409);
+    expect(db.bookings).toHaveLength(0);
+  });
+
+  it("refuses to rent a Sell only dress", async () => {
+    const sellOnly = seedDress({ price: undefined as unknown as string, salePrice: SALE_PRICE, listingType: "sell", m: 1, saleQuantity: { m: 1 } })._id;
+    resetStripe(SALE_TOTAL_CENTS); // a rental intent, so only the listing can refuse it
+
+    const { status } = await reserve({ items: [item({ dressId: sellOnly })] });
+
+    expect(status).toBe(409);
+    expect(db.bookings).toHaveLength(0);
+  });
+
+  // Studio's "For sale" quantity. Three copies, so only the quantity can refuse.
+  describe("the sale quantity", () => {
+    const forSale = (m: number) =>
+      db.dresses.set(saleDressId, {
+        ...db.dresses.get(saleDressId)!,
+        m: 3,
+        saleQuantity: { m },
+      } as any);
+
+    const sale = (paymentIntent: string, reservedAt: string, paymentSuccess = true) =>
+      seedBooking({
+        kind: "sale",
+        paymentIntent,
+        paymentSuccess,
+        reservedAt,
+        items: [
+          {
+            dressId: saleDressId,
+            size: "M",
+            dateBooked: "2026-05-01",
+            deliveryType: "Delivery",
+            blockedFrom: "2026-05-01",
+            blockedUntil: SALE_BLOCKED_UNTIL,
+            price: SALE_PRICE,
+          },
+        ],
+      });
+
+    it("stops selling a size once its quantity has sold", async () => {
+      forSale(1);
+      sale("pi_sold", "2026-05-01T00:00:00.000Z");
+
+      const { status, body } = await buy();
+
+      expect(status).toBe(409);
+      expect(body.body).toEqual([saleDressId]);
+      expect(bookingFor(PAYMENT_INTENT)).toBeUndefined();
+    });
+
+    it("sells while some of the quantity is left", async () => {
+      forSale(2);
+      sale("pi_sold", "2026-05-01T00:00:00.000Z");
+
+      expect((await buy()).status).toBe(200);
+    });
+
+    // Two buyers for the last one: whoever reserved first keeps it, and the
+    // other backs out before being charged.
+    const rivalBuyerLandsMidReserve = (reservedAt: string) =>
+      resolveRuralDeliveryStatus.mockImplementationOnce(async () => {
+        sale("pi_rival_buyer", reservedAt, false);
+        return { isRural: false, verified: true };
+      });
+
+    it("backs out when an earlier buyer takes the last one mid-reserve", async () => {
+      forSale(1);
+      rivalBuyerLandsMidReserve("2026-05-31T20:59:59.000Z");
+
+      expect((await buy()).status).toBe(409);
+      expect(bookingFor(PAYMENT_INTENT)).toBeUndefined();
+      expect(bookingFor("pi_rival_buyer")).toBeDefined();
+    });
+
+    it("keeps the last one against a later buyer", async () => {
+      forSale(1);
+      rivalBuyerLandsMidReserve("2026-05-31T21:00:01.000Z");
+
+      expect((await buy()).status).toBe(200);
+      expect(bookingFor(PAYMENT_INTENT)).toBeDefined();
+      // The race really happened: the later buyer's hold was written.
+      expect(bookingFor("pi_rival_buyer")).toBeDefined();
+    });
+  });
+
+  // Switched back from Sell only with the rental price still blank: Number(null)
+  // is 0, so it would rent for the shipping alone.
+  it("refuses to rent a dress with no rental price", async () => {
+    const noPrice = seedDress({ price: null as unknown as string, salePrice: SALE_PRICE, listingType: "rentSell", m: 1, saleQuantity: { m: 1 } } as any)._id;
+    resetStripe(SALE_TOTAL_CENTS);
+
+    const { status } = await reserve({ items: [item({ dressId: noPrice })] });
+
+    expect(status).toBe(409);
+    expect(db.bookings).toHaveLength(0);
+  });
+
+  it("is not subject to the notice-from-today gate", async () => {
+    getBookingCutoffs.mockRejectedValue(new Error("sanity is down"));
+
+    expect((await buy()).status).toBe(200);
+    expect(getBookingCutoffs).not.toHaveBeenCalled();
+  });
+
+  // Q3: a copy with a future rental is not for sale.
+  it("refuses when the only copy has a future rental", async () => {
+    paidRental("2026-07-08", "2026-07-15");
+
+    const { status, body } = await buy();
+
+    expect(status).toBe(409);
+    expect(body.body).toEqual([saleDressId]);
+  });
+
+  it("sells once the only copy's rentals are all in the past", async () => {
+    paidRental("2026-05-01", "2026-05-08");
+
+    expect((await buy()).status).toBe(200);
+  });
+
+  it("refuses once the copy has already been sold", async () => {
+    seedBooking({
+      kind: "sale",
+      paymentSuccess: true,
+      reservedAt: "2026-05-01T00:00:00.000Z",
+      items: [
+        {
+          dressId: saleDressId, size: "M", dateBooked: "2026-05-01", deliveryType: "Delivery",
+          blockedFrom: "2026-05-01", blockedUntil: SALE_BLOCKED_UNTIL, price: SALE_PRICE,
+        },
+      ],
+    });
+
+    expect((await buy()).status).toBe(409);
+  });
+
+  it("refuses when the copy is blocked out on a future date", async () => {
+    db.blockouts.push({ dressId: saleDressId, size: "M", date: "2026-09-01" });
+
+    expect((await buy()).status).toBe(409);
+  });
+
+  it("undoes itself when an earlier sale reservation lands mid-reserve", async () => {
+    resolveRuralDeliveryStatus.mockImplementationOnce(async () => {
+      seedBooking({
+        kind: "sale",
+        userId: "rival-customer",
+        paymentIntent: "pi_rival",
+        paymentSuccess: false,
+        reservedAt: "2026-05-31T20:59:59.000Z",
+        items: [
+          {
+            dressId: saleDressId, size: "M", dateBooked: TODAY, deliveryType: "Delivery",
+            blockedFrom: TODAY, blockedUntil: SALE_BLOCKED_UNTIL, price: SALE_PRICE,
+          },
+        ],
+      });
+      return { isRural: false, verified: true };
+    });
+
+    const { status } = await buy();
+
+    expect(status).toBe(409);
+    expect(bookingFor(PAYMENT_INTENT)).toBeUndefined();
+  });
+
+  // Stored rows are upper-case and matched exactly: "m" would be judged
+  // against no rows at all and then block nothing.
+  it("judges a lower-case size as the upper-case one it means", async () => {
+    paidRental("2026-07-08", "2026-07-15");
+
+    const { status } = await buy({ items: [saleItem({ size: "m" })] });
+
+    expect(status).toBe(409);
+    expect(bookingFor(PAYMENT_INTENT)).toBeUndefined();
+  });
+
+  it("refuses a size that doesn't exist", async () => {
+    const { status } = await buy({ items: [saleItem({ size: "XXL" })] });
+
+    expect(status).toBe(400);
+    expect(db.bookings).toHaveLength(0);
+  });
+
+  // After a declined card the customer resubmits on the same intent. Their
+  // first attempt's hold is excluded by intent, so it can't block them.
+  it("lets a purchase be retried on the same intent", async () => {
+    expect((await buy()).status).toBe(200);
+
+    const { status } = await buy();
+
+    expect(status).toBe(200);
+    expect(db.bookings).toHaveLength(1);
+  });
+
+  it("refuses another customer's payment intent", async () => {
+    resetStripe(SALE_TOTAL_CENTS, { email: "someone-else@example.com", kind: "sale" });
+
+    const { status } = await buy();
+
+    expect(status).toBe(409);
+    expect(db.bookings).toHaveLength(0);
+    expect(paymentIntents.update).not.toHaveBeenCalled();
+  });
+
+  // The webhook routes on the intent's kind; a sale on a rental intent would
+  // be confirmed down the wrong path.
+  it("refuses an intent made for a rental", async () => {
+    resetStripe(SALE_TOTAL_CENTS);
+
+    const { status } = await buy();
+
+    expect(status).toBe(400);
+    expect(db.bookings).toHaveLength(0);
+  });
+
+  // A purchase's dateBooked is the day it was reserved, so matching on it
+  // misses yesterday's hold on a retry after midnight.
+  it("reconciles the customer's own hold from before midnight", async () => {
+    // 00:02 on 2 June in Auckland; their declined attempt was at 23:58, still
+    // fresh, so only the own-hold lookup can clear it.
+    vi.setSystemTime(new Date("2026-06-01T12:02:00.000Z"));
+    const own = seedBooking({
+      userId,
+      kind: "sale",
+      paymentIntent: "pi_yesterdays_attempt",
+      paymentSuccess: false,
+      reservedAt: "2026-06-01T11:58:00.000Z",
+      items: [
+        {
+          dressId: saleDressId,
+          size: "M",
+          dateBooked: TODAY,
+          deliveryType: "Delivery",
+          blockedFrom: TODAY,
+          blockedUntil: SALE_BLOCKED_UNTIL,
+          price: SALE_PRICE,
+        },
+      ],
+    });
+    reconcileReservation.mockImplementation(async (intent: string) => {
+      db.bookings = db.bookings.filter((b) => b.paymentIntent !== intent);
+      return "cancelled";
+    });
+
+    const { status } = await buy();
+
+    expect(reconcileReservation).toHaveBeenCalledWith(own.paymentIntent);
+    expect(status).toBe(200);
+  });
+});
+
+// The rental side of the intent checks. Only the purchase side was tested, so
+// narrowing the kind check to purchases would have passed every test.
+describe("the reserve's intent checks, for rentals", () => {
+  it("refuses a rental on an intent made for a purchase", async () => {
+    resetStripe(TOTAL_CENTS, { email: "customer@example.com", kind: "sale" });
+
+    const { status } = await reserve();
+
+    expect(status).toBe(400);
+    expect(db.bookings).toHaveLength(0);
+  });
+
+  it("refuses a rental on an intent made for a try-on", async () => {
+    resetStripe(TOTAL_CENTS, { email: "customer@example.com", kind: "tryOn" });
+
+    expect((await reserve()).status).toBe(400);
+    expect(db.bookings).toHaveLength(0);
+  });
+
+  it("accepts an intent marked as a rental", async () => {
+    resetStripe(TOTAL_CENTS, { email: "customer@example.com", kind: "rental" });
+
+    expect((await reserve()).status).toBe(200);
+  });
+
+  // An intent with an empty metadata email falls back to its receipt email.
+  it("knows the owner by receipt email when the metadata has none", async () => {
+    paymentIntents.retrieve.mockImplementation(async (id: string) => ({
+      id,
+      status: "requires_payment_method",
+      amount: TOTAL_CENTS,
+      metadata: { email: "" },
+      receipt_email: "customer@example.com",
+    }));
+
+    expect((await reserve()).status).toBe(200);
+  });
+
+  // The client turns any 401/403 into a redirect to /login, which would leave
+  // the customer with no explanation; a 409 carries a message.
+  it("answers an unknown intent with a message, not a server error", async () => {
+    paymentIntents.retrieve.mockRejectedValue(new Error("No such payment_intent"));
+
+    const { status, body } = await reserve();
+
+    expect(status).toBe(409);
+    expect(body.message).toMatch(/check out again/i);
+    expect(db.bookings).toHaveLength(0);
+  });
+
+  it("refuses a request with no booking in it", async () => {
+    const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+      method: "POST",
+      body: { paymentIntent: PAYMENT_INTENT },
+    });
+    await handler(req, res);
+
+    expect(res._getStatusCode()).toBe(400);
   });
 });

@@ -30,6 +30,7 @@ export type FakeBookingItem = {
 export type FakeBooking = {
   _id: string;
   userId: string;
+  kind?: string;
   items: FakeBookingItem[];
   totalPrice: number;
   paymentIntent: string;

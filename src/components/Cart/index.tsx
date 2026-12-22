@@ -16,6 +16,13 @@ import useLocalStorage from "@/hooks/useLocalStorage";
 import useNow from "@/hooks/useNow";
 import useBookingCutoffs from "@/hooks/useBookingCutoffs";
 import { useCartContext } from "@/context/CartContext";
+import {
+  cartLineKey,
+  isSaleLine,
+  linePrice,
+  orderKindOfLines,
+} from "../../../lib/cart/cartLine";
+import { OrderKind } from "../../../common/enums/OrderKind";
 
 const Cart = () => {
   const { refreshCart } = useCartContext();
@@ -68,8 +75,8 @@ const Cart = () => {
         .map(({ item, dress }) => {
           if (!dress) return null;
 
-          const cartItemId =
-            item._id ?? `${item.dressId}-${item.dateBooked}-${item.size}`;
+          const cartItemId = item._id ?? cartLineKey(item);
+          const price = linePrice(item, dress);
 
           return {
             _id: dress._id,
@@ -78,7 +85,10 @@ const Cart = () => {
             size: item.size,
             images: dress.images,
             tags: dress.tags,
-            price: dress.price,
+            // The sale price for a purchase line, so every total downstream
+            // (here and at checkout) is already the right figure.
+            price: price ?? 0,
+            unavailable: price === null,
             length: dress.length,
             brand: dress.brand,
             rrp: dress.rrp,
@@ -86,6 +96,7 @@ const Cart = () => {
             dateBooked: item.dateBooked,
             cartItemId,
             deliveryType: item.deliveryType,
+            kind: isSaleLine(item) ? OrderKind.Sale : OrderKind.Rental,
           } as CartItemType;
         })
         .filter((product): product is CartItemType => Boolean(product));
@@ -154,11 +165,8 @@ const Cart = () => {
 
       const updatedCart = localCart.filter(
         (item) =>
-          !(
-            item.dressId === cartItemId._id &&
-            item.dateBooked === cartItemId.dateBooked &&
-            item.size === cartItemId.size
-          ),
+          cartLineKey(item) !==
+          cartLineKey({ ...cartItemId, dressId: cartItemId._id }),
       );
 
       setSelectedProductIds((prev) =>
@@ -200,11 +208,18 @@ const Cart = () => {
       selectedProductIds.includes(item.cartItemId),
     );
 
-    // Until the admin overrides load we can't tell, so checkout waits.
+    // Rentals and purchases never check out together (the cart's grouping
+    // already keeps them apart; this is the backstop).
+    const kind = orderKindOfLines(selectedProducts);
+    const rentals = selectedProducts.filter((item) => !isSaleLine(item));
+
+    // Until the admin overrides load we can't tell, so checkout waits —
+    // purchases have no date and don't.
     const hasLateDate =
-      cutoffOverrides === null ||
-      selectedProducts.some(
+      (rentals.length > 0 && cutoffOverrides === null) ||
+      rentals.some(
         (item) =>
+          cutoffOverrides !== null &&
           !isBookingAllowedForDate(
             item.dateBooked,
             item.deliveryType,
@@ -214,8 +229,9 @@ const Cart = () => {
       );
 
     const isEmpty = selectedProductIds.length == 0;
+    const hasUnavailable = selectedProducts.some((item) => item.unavailable);
 
-    return hasLateDate || isEmpty;
+    return hasLateDate || isEmpty || kind === null || hasUnavailable;
   };
 
   const isAuthenticated = status === "authenticated";
@@ -326,7 +342,7 @@ const Cart = () => {
               ) : (
                 <div className="w-full text-center my-10">
                   <h3 className="text-sm font-medium text-yellow-800">
-                    Your rental cart is empty
+                    Your cart is empty
                   </h3>
                 </div>
               )}

@@ -9,12 +9,20 @@ import Spinner from "@/components/Spinner";
 import dayjs from "dayjs";
 import { useGlobalContext } from "@/context/GlobalContext";
 import { useCartContext } from "@/context/CartContext";
-import { hasDeliveryItem, SHIPPING_FEE } from "../../lib/utils/deliveryRules";
+import {
+  baseShippingFee,
+  hasDeliveryItem,
+  RURAL_SURCHARGE,
+} from "../../lib/utils/deliveryRules";
+import { OrderKind } from "../../common/enums/OrderKind";
 import { sizedImageUrl } from "../../sanity/lib/image";
+import { isSaleRow } from "../../lib/dresses/listingType";
 
 const stripe = new Stripe(process.env.NEXT_PUBLIC_STRIPE_PUBLIC_KEY as string);
 
 type LineItem = { item: BookingItem; dress: DressType | null };
+
+const money = (amount: number) => `$${amount.toFixed(2)}`;
 
 const OrderSuccess = ({
   searchParams,
@@ -36,12 +44,24 @@ const OrderSuccess = ({
     [booking],
   );
 
+  // The reserve stores the rural status it verified with NZ Post on each item.
+  const ruralSurcharge =
+    booking &&
+    hasDeliveryItem(booking.items) &&
+    booking.items.some((item) => item.address?.isRuralDelivery)
+      ? RURAL_SURCHARGE
+      : 0;
+
+  // What was charged, as the reserve worked it out and pinned on the intent.
+  const total = Number(booking?.totalPrice ?? 0);
+
   // Two spellings, because there are two ways to arrive here: checkout pushes
   // ?paymentIntent= itself, while Stripe's own return_url redirect (used by
   // payment methods that leave the site to authenticate) appends
   // ?payment_intent=. Reading only the first left redirect-based payments on a
   // permanent spinner with their booking never confirmed.
-  const paymentIntent = router.query.paymentIntent ?? router.query.payment_intent;
+  const paymentIntent =
+    router.query.paymentIntent ?? router.query.payment_intent;
 
   React.useEffect(() => {
     const confirm = async () => {
@@ -51,7 +71,11 @@ const OrderSuccess = ({
             const bookingData = data.data.booking as Booking;
             setBooking(bookingData);
             setDeliveryCost(
-              hasDeliveryItem(bookingData.items) ? SHIPPING_FEE : 0,
+              hasDeliveryItem(bookingData.items)
+                ? baseShippingFee(
+                    isSaleRow(bookingData) ? OrderKind.Sale : OrderKind.Rental,
+                  )
+                : 0,
             );
           })
           .catch((err) => {
@@ -116,18 +140,33 @@ const OrderSuccess = ({
                 Thank you!
               </h1>
               <p className="mt-2 text-4xl font-bold tracking-tight sm:text-5xl">
-                {"Booking submitted!"}
+                {booking && isSaleRow(booking)
+                  ? "Order placed!"
+                  : "Booking submitted!"}
               </p>
               <p className="mt-2 text-base text-gray-500">
+                {booking && isSaleRow(booking)
+                  ? "You've bought this dress, it's yours to keep. We'll post it to you, and there's nothing to send back."
+                  : "This is a rental booking. The dress comes to you for your event and goes back to us afterwards."}{" "}
                 A confirmation will be sent to your email shortly.
               </p>
 
-              {booking?.orderNumber && (
-                <dl className="mt-12 text-sm font-medium">
-                  <dt className="text-gray-900">Order number</dt>
-                  <dd className="mt-2 text-secondary-pink">
-                    #{booking.orderNumber}
-                  </dd>
+              {booking && (
+                <dl className="mt-12 flex gap-x-12 text-sm font-medium">
+                  {booking.orderNumber && (
+                    <div>
+                      <dt className="text-gray-900">Order number</dt>
+                      <dd className="mt-2 text-secondary-pink">
+                        #{booking.orderNumber}
+                      </dd>
+                    </div>
+                  )}
+                  <div>
+                    <dt className="text-gray-900">Order type</dt>
+                    <dd className="mt-2 text-secondary-pink">
+                      {isSaleRow(booking) ? "Purchase" : "Rental booking"}
+                    </dd>
+                  </div>
                 </dl>
               )}
             </div>
@@ -163,18 +202,20 @@ const OrderSuccess = ({
                         </div>
                         <div className="flex pl-4 pr-4 sm:pr-0 sm:pl-6">
                           <dt className="font-medium text-gray-900">Price</dt>
-                          <dd className="ml-2 text-gray-700">
-                            ${dress?.price}
-                          </dd>
+                          {/* What was charged, not the dress's current price:
+                              a purchase is at the sale price. */}
+                          <dd className="ml-2 text-gray-700">${item.price}</dd>
                         </div>
-                        <div className="flex pl-4 sm:pl-6">
-                          <dt className="font-medium text-gray-900">
-                            Date of event
-                          </dt>
-                          <dd className="ml-2 text-gray-700">
-                            {dayjs(item.dateBooked).format("DD/MM/YYYY")}
-                          </dd>
-                        </div>
+                        {!(booking && isSaleRow(booking)) && (
+                          <div className="flex pl-4 sm:pl-6">
+                            <dt className="font-medium text-gray-900">
+                              Date of event
+                            </dt>
+                            <dd className="ml-2 text-gray-700">
+                              {dayjs(item.dateBooked).format("DD/MM/YYYY")}
+                            </dd>
+                          </div>
+                        )}
                       </dl>
                     </div>
                   </div>
@@ -285,12 +326,20 @@ const OrderSuccess = ({
                 <dl className="space-y-6 border-t border-gray-200 pt-10 text-sm">
                   <div className="flex justify-between">
                     <dt className="font-medium text-gray-900">Subtotal</dt>
-                    <dd className="text-gray-700">${subtotal}</dd>
+                    <dd className="text-gray-700">{money(subtotal)}</dd>
                   </div>
                   <div className="flex justify-between">
                     <dt className="font-medium text-gray-900">Shipping</dt>
-                    <dd className="text-gray-700">${deliveryCost}</dd>
+                    <dd className="text-gray-700">{money(deliveryCost)}</dd>
                   </div>
+                  {ruralSurcharge > 0 && (
+                    <div className="flex justify-between">
+                      <dt className="font-medium text-gray-900">
+                        Rural delivery
+                      </dt>
+                      <dd className="text-gray-700">{money(ruralSurcharge)}</dd>
+                    </div>
+                  )}
                   {(booking?.discountAmount ?? 0) > 0 && (
                     <div className="flex justify-between">
                       <dt className="font-medium text-gray-900">
@@ -303,15 +352,7 @@ const OrderSuccess = ({
                   )}
                   <div className="flex justify-between">
                     <dt className="font-medium text-gray-900">Total</dt>
-                    <dd className="text-gray-900">
-                      $
-                      {Math.max(
-                        0,
-                        subtotal +
-                          deliveryCost -
-                          (booking?.discountAmount ?? 0),
-                      )}
-                    </dd>
+                    <dd className="text-gray-900">{money(total)}</dd>
                   </div>
                 </dl>
               </div>

@@ -1,3 +1,5 @@
+import { isRentable, isSellable } from "../dresses/listingType";
+
 const rawSiteUrl = process.env.NEXT_BASE_URL
   ? process.env.NEXT_BASE_URL
   : "www.dressforlessnz.com";
@@ -21,7 +23,9 @@ interface JsonLdDress {
   description: string;
   images: string[];
   brand: string;
-  price: number;
+  price?: number | null;
+  salePrice?: number | null;
+  listingType?: string | null;
   xs?: number;
   s?: number;
   m?: number;
@@ -43,15 +47,22 @@ export function buildProductJsonLd(dress: JsonLdDress, url: string) {
     description: dress.description,
     image: dress.images,
     brand: { "@type": "Brand", name: dress.brand },
-    offers: {
+    // One offer per way the dress is offered: a Sell only dress has no
+    // rental price, and a Rent & Sell one has both.
+    offers: [
+      ...(isRentable(dress) && dress.price != null
+        ? [{ price: dress.price, businessFunction: "LeaseOut" }]
+        : []),
+      ...(isSellable(dress) ? [{ price: dress.salePrice, businessFunction: "Sell" }] : []),
+    ].map(({ price, businessFunction }) => ({
       "@type": "Offer",
       url,
-      price: String(dress.price),
+      price: String(price),
       priceCurrency: "NZD",
       availability: inStock
         ? "https://schema.org/InStock"
         : "https://schema.org/OutOfStock",
-      businessFunction: "http://purl.org/goodrelations/v1#LeaseOut",
-    },
+      businessFunction: `http://purl.org/goodrelations/v1#${businessFunction}`,
+    })),
   };
 }
