@@ -162,8 +162,10 @@ const NavigationBar = () => {
             {/* Flyout menus */}
             <Popover.Group className="hidden lg:block lg:flex-1 lg:self-stretch">
               {/* Labels never wrap, so below xl the gaps and the search box give
-                  way instead, or open search covers the last links at 1024px. */}
-              <div className="flex h-full space-x-5 xl:space-x-8">
+                  way instead, or open search covers the last links at 1024px.
+                  There is no web font: sized for Linux's wider fallback, not
+                  just Segoe UI (nav-layout.spec.ts runs on both). */}
+              <div className="flex h-full space-x-4 xl:space-x-8">
                 <Link href="/" className="flex flex-shrink-0 items-center">
                   <img
                     className="h-4 w-auto"
@@ -373,7 +375,7 @@ const NavigationBar = () => {
                   <div
                     className={classNames(
                       "overflow-hidden transition-all duration-300 ease-in-out",
-                      isSearchOpen ? "w-40 xl:w-56 opacity-100" : "w-0 opacity-0",
+                      isSearchOpen ? "w-32 xl:w-56 opacity-100" : "w-0 opacity-0",
                     )}
                   >
                     <input
