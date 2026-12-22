@@ -30,7 +30,7 @@ const listingCalls = (api: any) =>
 
 test("/sale asks the listing for dresses to buy", async ({ page, api }) => {
   await page.goto("/sale");
-  await expect(page.getByRole("heading", { name: "Dresses to buy" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Shop Our Ex-Rental Wardrobe" })).toBeVisible();
 
   await page.getByRole("button", { name: "2", exact: true }).click();
   // Only the client's own read of the URL sets this; waiting on the

@@ -231,11 +231,16 @@ const Filters = () => {
         {forSale ? (
           <>
             <h1 className="text-3xl font-bold tracking-tight text-gray-900">
-              Dresses to buy
+              Shop Our Ex-Rental Wardrobe
             </h1>
             <p className="mt-4 max-w-xl text-sm text-gray-700">
-              Pre-loved designer dresses from our collection, yours to keep.
-              Posted anywhere in New Zealand.
+              Give our pre-loved pieces a second life! Shop designer dresses at a
+              fraction of their original retail price, with free NZ postage on all
+              ex-rental purchases.
+            </p>
+            <p className="mt-2 max-w-xl text-sm text-gray-700">
+              All sales are final for change-of-mind and sizing-related reasons.
+              Please check garment condition and sizing before purchasing.
             </p>
           </>
         ) : (
