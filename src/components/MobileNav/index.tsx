@@ -116,7 +116,7 @@ const navigation = {
     },
   ],
   pages: [
-    { name: "Buy a dress", href: "/sale" },
+    { name: "Buy to keep", href: "/sale" },
     { name: "Book a try on", href: "/try-on" },
     { name: "FAQ", href: "/faq" },
     { name: "Rental T&Cs", href: "/policies" },
