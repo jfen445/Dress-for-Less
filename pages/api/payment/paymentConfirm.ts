@@ -5,7 +5,11 @@ import OrderReceiptEmail from "@/components/Emails/OrderReceipt";
 import { Resend } from "resend";
 import { getDress } from "../../../sanity/sanity.query";
 import { Booking, OrderReceipt } from "../../../common/types";
-import { removeItemFromCartByFields } from "../../../lib/db/cart-dao";
+import {
+  removeItemFromCartByFields,
+  removeSaleItemFromCart,
+} from "../../../lib/db/cart-dao";
+import { isSaleRow } from "../../../lib/dresses/listingType";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "../auth/[...nextauth]";
 import { dbConnect } from "../../../lib/db/db";
@@ -146,13 +150,23 @@ export async function confirmReservation(
       await redeemCoupons(coupons, String(updatedBooking.userId), intent);
     }
 
+    const isSale = isSaleRow(updatedBooking);
     for (const item of updatedBooking.items) {
-      await removeItemFromCartByFields(
-        updatedBooking.userId,
-        item.dressId,
-        item.dateBooked,
-        item.size,
-      );
+      // A sale row's dateBooked is the day it was bought; its cart line had none.
+      if (isSale) {
+        await removeSaleItemFromCart(
+          updatedBooking.userId,
+          item.dressId,
+          item.size,
+        );
+      } else {
+        await removeItemFromCartByFields(
+          updatedBooking.userId,
+          item.dressId,
+          item.dateBooked,
+          item.size,
+        );
+      }
     }
 
     // Best-effort: puts the order number and customer on the Stripe
@@ -226,6 +240,8 @@ export async function sendEmailConfirmation(booking: Booking) {
     ? [user.email]
     : [process.env.RESEND_EMAIL_ADDRESS as string];
 
+  const purchase = isSaleRow(booking);
+
   // Resend resolves with { error } rather than throwing, so this has to be
   // checked or a failed receipt is indistinguishable from a sent one. Logged
   // rather than thrown: the booking is already paid and recorded, and failing
@@ -233,8 +249,10 @@ export async function sendEmailConfirmation(booking: Booking) {
   const { error: receiptError } = await resend.emails.send({
     from: `Dress for Less <${process.env.RESEND_EMAIL_ADDRESS}>`,
     to: toEmail,
-    subject: "Your Dress for Less Booking Confirmation",
-    react: OrderReceiptEmail({ orderReceipt }),
+    subject: purchase
+      ? "Your Dress for Less Order Confirmation"
+      : "Your Dress for Less Booking Confirmation",
+    react: OrderReceiptEmail({ orderReceipt, purchase }),
   });
 
   if (receiptError)
@@ -248,7 +266,9 @@ export async function sendEmailConfirmation(booking: Booking) {
   try {
     const primaryItem = orderReceipt[0];
     const dressNames = orderReceipt.map((item) => item.dressName).join(", ");
-    const subject = primaryItem
+    const subject = purchase
+      ? `${user.name} bought ${orderReceipt.map((item) => `${item.dressName} (${item.size})`).join(", ")}`
+      : primaryItem
       ? `${user.name} booked ${dressNames} on ${formatBookingDate(primaryItem.dateBooked)} (${primaryItem.deliveryType})`
       : "You received an order";
 
@@ -256,7 +276,7 @@ export async function sendEmailConfirmation(booking: Booking) {
       from: `Dress for Less <${process.env.RESEND_EMAIL_ADDRESS}>`,
       to: [ADMIN_NOTIFICATION_EMAIL],
       subject,
-      react: OrderReceiptEmail({ orderReceipt }),
+      react: OrderReceiptEmail({ orderReceipt, purchase }),
     });
 
     if (error) throw new Error(`${error.name}: ${error.message}`);

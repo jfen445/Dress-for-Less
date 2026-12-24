@@ -4,6 +4,8 @@ import { DeliveryType } from "../enums/DeliveryType";
 import { TryOnStatus } from "../enums/TryOnStatus";
 import { CouponType } from "../enums/CouponType";
 import { CouponScope } from "../enums/CouponScope";
+import { ListingType } from "../enums/ListingType";
+import { OrderKind } from "../enums/OrderKind";
 
 export type ProfileType = {
   _id: string;
@@ -35,7 +37,9 @@ export type UserType = {
 
 // Mirrors the Sanity `dress` schema's validation (common/schemas/dress.ts):
 // every field here is `rule.required()` there except the per-size stock
-// counts, which a dress legitimately may not carry all of.
+// counts, which a dress legitimately may not carry all of. Exception: `price`
+// is absent on a Sell-only dress; rental paths never see one (RENTAL_BASE,
+// isRentable), so it stays non-optional rather than widening every caller.
 export type DressType = {
   _id: string;
   name: string;
@@ -45,8 +49,12 @@ export type DressType = {
   price: number;
   length: string;
   brand: string;
-  rrp: number;
+  rrp?: number | null;
   stretch: string;
+  listingType?: ListingType;
+  // How many of each size may be sold in total, keyed xs..xl (Studio's "For sale").
+  saleQuantity?: Partial<Record<"xs" | "s" | "m" | "l" | "xl", number | null>> | null;
+  salePrice?: number;
   condition?: string;
   recommendedSize?: string[];
   notes?: string;
@@ -72,12 +80,17 @@ export type CartType = {
   _id?: string;
   dressId: string;
   userId?: string;
+  // Absent means Rental.
+  kind?: OrderKind;
+  // The event date. Empty for a sale line, which has none.
   dateBooked: string;
   size: string;
   deliveryType: DeliveryType;
 };
 
 export type CartItemType = {
+  // Set when the dress is no longer offered this way (see linePrice).
+  unavailable?: boolean;
   _id: string;
   name: string;
   description: string;
@@ -87,11 +100,14 @@ export type CartItemType = {
   price: number;
   length: string;
   brand: string;
-  rrp: number;
+  rrp?: number | null;
   stretch: string;
   dateBooked: string;
   cartItemId: string;
   deliveryType: DeliveryType;
+  kind?: OrderKind;
+  listingType?: ListingType;
+  salePrice?: number;
 };
 
 export type Address = {
@@ -129,6 +145,8 @@ export type BookingItem = {
 export type Booking = {
   _id?: string;
   userId: string;
+  // Absent means Rental.
+  kind?: OrderKind;
   items: BookingItem[];
   totalPrice: number;
   billingAddress: Address;

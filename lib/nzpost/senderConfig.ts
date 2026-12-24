@@ -7,7 +7,7 @@ export const NZPOST_SITE_CODE = "96306";
 
 export const SENDER_NAME = "Dress for Less NZ";
 export const SENDER_PHONE = "+6424555105";
-export const SENDER_EMAIL = "dressforless@gmail.com";
+export const SENDER_EMAIL = "dressforlessnz@gmail.com";
 export const SENDER_COMPANY = "Dress for Less";
 
 export const PICKUP_ADDRESS = {

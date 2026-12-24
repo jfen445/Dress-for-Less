@@ -11,6 +11,12 @@ import {
 import { useRouter } from "next/router";
 import Button from "../Button";
 import { sizedImageUrl } from "../../../sanity/lib/image";
+import { isSaleLine, lineHref } from "../../../lib/cart/cartLine";
+
+// Purchases have no date, so they form one group of their own. Selecting from
+// a group clears every other group, which is what keeps a purchase and a
+// rental from ever reaching checkout together.
+const PURCHASES_GROUP = "purchases";
 
 interface ICartType {
   products: CartItemType[];
@@ -35,14 +41,16 @@ const CartItems = ({
 }: ICartType) => {
   const router = useRouter();
 
-  const navigateToDressProduct = (id: string) => {
-    router.push(`/dresses/products/${id}`);
+  const navigateToDressProduct = (product: CartItemType) => {
+    router.push(lineHref(product, product._id));
   };
 
   const groupedByDate = React.useCallback(() => {
     const grouped = products.reduce(
       (acc: Record<string, CartItemType[]>, item) => {
-        const dateKey = auckland.format(item.dateBooked);
+        const dateKey = isSaleLine(item)
+          ? PURCHASES_GROUP
+          : auckland.format(item.dateBooked);
         acc[dateKey] = acc[dateKey] || [];
         acc[dateKey].push(item);
         return acc;
@@ -55,7 +63,17 @@ const CartItems = ({
       items,
     }));
 
-    groups.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    groups.sort((a, b) =>
+      a.date === PURCHASES_GROUP
+        ? -1
+        : b.date === PURCHASES_GROUP
+          ? 1
+          : a.date < b.date
+            ? -1
+            : a.date > b.date
+              ? 1
+              : 0,
+    );
 
     return groups;
   }, [products]);
@@ -93,6 +111,7 @@ const CartItems = ({
   // The cutoff subsumes the past-date check this used to do — every cutoff falls
   // at least a day before its event date — so one predicate covers both.
   const isTooLateToBook = (product: CartItemType) =>
+    !isSaleLine(product) &&
     cutoffOverrides !== null &&
     !isBookingAllowedForDate(
       product.dateBooked,
@@ -108,9 +127,9 @@ const CartItems = ({
           Items in your shopping cart
         </h2>
         <p className="mb-4 text-sm text-gray-500">
-          Dresses below are grouped by the day they&apos;re booked for. You can
-          only check out one day at a time - select items from a single date to
-          continue.
+          Rentals are grouped by the day they&apos;re booked for, and
+          purchases sit in a group of their own. You can check out one group
+          at a time - select items from a single group to continue.
         </p>
 
         <ul
@@ -137,7 +156,7 @@ const CartItems = ({
                       )
                     }
                   />
-                  {formatDate(date)}
+                  {date === PURCHASES_GROUP ? "Purchases" : formatDate(date)}
                 </div>
 
                 {items.map((product) => (
@@ -161,7 +180,7 @@ const CartItems = ({
 
                     <div
                       className="relative h-24 w-24 flex-shrink-0 cursor-pointer sm:h-32 sm:w-32"
-                      onClick={() => navigateToDressProduct(product._id)}
+                      onClick={() => navigateToDressProduct(product)}
                     >
                       <Image
                         alt={product.name}
@@ -177,26 +196,43 @@ const CartItems = ({
                         <div className="flex justify-between">
                           <h4 className="text-sm">
                             <a
-                              href={`/dresses/products/${product._id}`}
+                              href={lineHref(product, product._id)}
                               className="font-medium text-gray-700 hover:text-gray-800"
                             >
                               {product.name}
                             </a>
                           </h4>
                           <p className="ml-4 text-sm font-medium text-gray-900">
-                            ${product.price}
+                            {product.unavailable ? "" : `$${product.price}`}
                           </p>
                         </div>
 
                         <p className="mt-1 text-sm text-gray-500">
                           Size: {product.size}
                         </p>
-                        <p className="mt-1 text-sm text-gray-500">
-                          Booked for: {formatDate(product.dateBooked)}
-                        </p>
+                        {isSaleLine(product) ? (
+                          <p className="mt-1 text-sm text-gray-500">
+                            To buy
+                          </p>
+                        ) : (
+                          <p className="mt-1 text-sm text-gray-500">
+                            Booked for: {formatDate(product.dateBooked)}
+                          </p>
+                        )}
                         <p className="mt-1 text-sm text-gray-500">
                           {product.deliveryType}
                         </p>
+                        {product.unavailable && (
+                          <div className="mt-1 flex flex-row items-baseline text-red-600">
+                            <ExclamationCircleIcon className="size-4 shrink-0 self-center" />
+                            <p className="ml-1 text-sm">
+                              {isSaleLine(product)
+                                ? "No longer for sale"
+                                : "No longer available to rent"}{" "}
+                              - remove it to check out.
+                            </p>
+                          </div>
+                        )}
                         {isTooLateToBook(product) && (
                           <div className="mt-1 flex flex-row items-baseline text-red-600">
                             <ExclamationCircleIcon className="size-4 shrink-0 self-center" />

@@ -308,3 +308,29 @@ describe("POST /api/admin/bookings — access", () => {
     expect((await createBooking({}, "DELETE")).status).toBe(405);
   });
 });
+
+// Studio stopped renting the dress, but an admin can still book it by hand.
+describe("POST /api/admin/bookings — a dress no longer listed for rent", () => {
+  const sellOnly = () =>
+    seedDress({ price: undefined as unknown as string, salePrice: 240, listingType: "sell", m: 1 })._id;
+
+  it("books it when a price is given", async () => {
+    const id = sellOnly();
+
+    const { status } = await createBooking({ items: [line({ dressId: id, price: 120 })] });
+
+    expect(status).toBe(201);
+    expect(db.bookings[0].totalPrice).toBe(120);
+  });
+
+  // There is no rental price to fall back to: it used to save a NaN total.
+  it("asks for a price rather than saving none", async () => {
+    const id = sellOnly();
+
+    const { status, body } = await createBooking({ items: [line({ dressId: id })] });
+
+    expect(status).toBe(400);
+    expect(body.message).toMatch(/enter the price/i);
+    expect(db.bookings).toHaveLength(0);
+  });
+});

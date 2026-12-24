@@ -58,6 +58,11 @@ export const MAX_RENTAL_DAYS = 90;
 
 export type BookingWindow = { blockedFrom: string; blockedUntil: string };
 
+// A sold copy never comes back, so a sale row's window (and its returnDate)
+// runs to here. A real date rather than a missing one, so every existing
+// overlap test treats it as blocking every future date with no special case.
+export const SALE_BLOCKED_UNTIL = "9999-12-31";
+
 // Only DeliveryType.Pickup takes the Pickup figures. Delivery and the unused
 // PickupDelivery/DeliveryPickup variants all read the Post tables.
 const isPickup = (deliveryType: DeliveryType) =>

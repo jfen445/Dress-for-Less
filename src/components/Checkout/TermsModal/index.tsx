@@ -2,14 +2,17 @@ import React from "react";
 import Modal from "@/components/Modal";
 import Button from "@/components/Button";
 import PoliciesContent from "@/components/PoliciesContent";
+import SalePoliciesContent from "@/components/SalePoliciesContent";
 
 interface ITermsModal {
   isOpen: boolean;
   setOpen: React.Dispatch<React.SetStateAction<boolean>>;
   onConfirm: () => void;
+  // A purchase agrees to the sale terms, not the rental ones.
+  isPurchase?: boolean;
 }
 
-const TermsModal = ({ isOpen, setOpen, onConfirm }: ITermsModal) => {
+const TermsModal = ({ isOpen, setOpen, onConfirm, isPurchase = false }: ITermsModal) => {
   const [hasScrolledToBottom, setHasScrolledToBottom] = React.useState(false);
 
   React.useEffect(() => {
@@ -29,7 +32,7 @@ const TermsModal = ({ isOpen, setOpen, onConfirm }: ITermsModal) => {
         className="max-h-[65vh] overflow-y-auto pr-1"
         onScroll={handleScroll}
       >
-        <PoliciesContent />
+        {isPurchase ? <SalePoliciesContent /> : <PoliciesContent />}
       </div>
       <div className="mt-4 flex flex-col items-end gap-2 border-t border-gray-200 pt-4">
         {!hasScrolledToBottom && (

@@ -8,10 +8,18 @@ import {
 } from "../lib/dresses/dressQuery";
 import type { CutoffOverride } from "../lib/utils/deliveryRules";
 import { auckland } from "../lib/utils/timezone";
+import { OrderKind } from "../common/enums/OrderKind";
 
-// Every dress query starts from the same predicate: a dress without images or a
-// price cannot be rendered or sold, so it is not part of the catalogue.
-const DRESS_BASE = `_type == "dress" && defined(images) && defined(price)`;
+// Every dress query starts from one of these. A dress without images, or with
+// no price for the way it's offered, can't be rendered or charged for.
+// CATALOGUE is everything (admin, sitemap, search); RENTAL is what /dresses and
+// the home page show; SALE is /sale. Unset listingType means "rent".
+const CATALOGUE_BASE = `_type == "dress" && defined(images) && (defined(price) || defined(salePrice))`;
+const RENTAL_BASE = `${CATALOGUE_BASE} && defined(price) && coalesce(listingType, "rent") != "sell"`;
+const SALE_BASE = `${CATALOGUE_BASE} && listingType in ["rentSell", "sell"] && salePrice > 0 && (saleQuantity.xs > 0 || saleQuantity.s > 0 || saleQuantity.m > 0 || saleQuantity.l > 0 || saleQuantity.xl > 0)`;
+
+const baseFor = (kind: OrderKind) =>
+  kind === OrderKind.Sale ? SALE_BASE : RENTAL_BASE;
 
 // What grid/listing views render — name/brand/price/first image/tags/sizes. Not
 // enough for the cart or the product page, which read description, length,
@@ -21,6 +29,10 @@ const LISTING_PROJECTION = `{
   name,
   brand,
   price,
+  salePrice,
+  rrp,
+  listingType,
+  saleQuantity,
   "images": [images[0].asset->url],
   xs,
   s,
@@ -41,6 +53,9 @@ const FULL_PROJECTION = `{
   stretch,
   brand,
   price,
+  salePrice,
+  listingType,
+  saleQuantity,
   rrp,
   tags,
   xs,
@@ -59,7 +74,7 @@ const FULL_PROJECTION = `{
 // and nothing else, so the description, notes and every image URL this used to
 // carry were pure weight on the one screen that downloads all ~600 rows.
 export async function getCatalogue() {
-  return client.fetch(groq`*[${DRESS_BASE}]${LISTING_PROJECTION}`);
+  return client.fetch(groq`*[${CATALOGUE_BASE}]${LISTING_PROJECTION}`);
 }
 
 export async function getFaq() {
@@ -89,6 +104,9 @@ export async function getDressPricing(id: string) {
     groq`*[_type == "dress" && _id == $id][0]{
       _id,
       price,
+      salePrice,
+      listingType,
+      saleQuantity,
       xs,
       s,
       m,
@@ -101,7 +119,7 @@ export async function getDressPricing(id: string) {
 
 export async function getAllDressIds() {
   return client.fetch(
-    groq`*[${DRESS_BASE}]{
+    groq`*[${CATALOGUE_BASE}]{
       _id,
       _updatedAt
     }`,
@@ -118,14 +136,20 @@ export async function getAllDressIds() {
  * The interpolated parts — order clause, slice bounds, size clauses — are all
  * derived from whitelists in lib/dresses/dressQuery.ts, never from raw input.
  */
-export async function getDressPage(query: DressQuery) {
-  const { clause, params } = buildDressFilterClause(query);
+export async function getDressPage(
+  query: DressQuery,
+  kind: OrderKind = OrderKind.Rental,
+) {
+  const { clause, params } = buildDressFilterClause(
+    query,
+    kind === OrderKind.Sale,
+  );
   const { start, end } = sliceBoundsFor(query);
-  const filtered = `${DRESS_BASE}${clause}`;
+  const filtered = `${baseFor(kind)}${clause}`;
 
   return client.fetch(
     groq`{
-      "items": *[${filtered}] | order(${orderClauseFor(query.sort)})[${start}...${end}]${LISTING_PROJECTION},
+      "items": *[${filtered}] | order(${orderClauseFor(query.sort, kind === OrderKind.Sale)})[${start}...${end}]${LISTING_PROJECTION},
       "total": count(*[${filtered}])
     }`,
     params,
@@ -133,7 +157,7 @@ export async function getDressPage(query: DressQuery) {
 }
 
 export async function getDressCount() {
-  return client.fetch(groq`count(*[${DRESS_BASE}])`) as Promise<number>;
+  return client.fetch(groq`count(*[${RENTAL_BASE}])`) as Promise<number>;
 }
 
 /**
@@ -150,7 +174,7 @@ export async function getHeroPool(size: number, offset: number = 0) {
   const end = start + Math.max(1, Math.trunc(size));
 
   return client.fetch(
-    groq`*[${DRESS_BASE}] | order(_createdAt desc, _id asc)[${start}...${end}]{
+    groq`*[${RENTAL_BASE}] | order(_createdAt desc, _id asc)[${start}...${end}]{
       _id,
       name,
       "images": [images[0].asset->url]
@@ -171,7 +195,7 @@ export async function searchDresses(term: string, limit: number = 8) {
   const end = Math.max(1, Math.trunc(limit));
 
   return client.fetch(
-    groq`*[${DRESS_BASE} && (name match $pattern || brand match $pattern || description match $pattern)]
+    groq`*[${CATALOGUE_BASE} && (name match $pattern || brand match $pattern || description match $pattern)]
       | order(_createdAt desc, _id asc)[0...${end}]${LISTING_PROJECTION}`,
     { pattern },
   );

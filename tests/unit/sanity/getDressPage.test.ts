@@ -14,10 +14,11 @@ vi.mock("../../../sanity/sanity.client", () => ({
   default: { fetch: fetchSpy },
 }));
 
-const { getDressPage, getHeroPool, searchDresses } = await import(
+const { getDressPage, getHeroPool, searchDresses, getDressPricing, getDress, getCatalogue } = await import(
   "../../../sanity/sanity.query"
 );
 const { parseDressQuery } = await import("../../../lib/dresses/dressQuery");
+const { OrderKind } = await import("../../../common/enums/OrderKind");
 
 const lastQuery = () => fetchSpy.mock.calls.at(-1)![0];
 const lastParams = () => fetchSpy.mock.calls.at(-1)![1];
@@ -62,6 +63,31 @@ describe("getDressPage", () => {
     expect(query).not.toContain("images[].asset->url");
   });
 
+  // /dresses must not offer a dress that can't be rented, nor /sale one that
+  // can't be bought — and the count has to agree with the slice either way.
+  it("defaults to rentable dresses only", async () => {
+    await getDressPage(parseDressQuery({}));
+
+    const query = lastQuery();
+    expect(query.match(/coalesce\(listingType, "rent"\) != "sell"/g)).toHaveLength(2);
+    expect(query).not.toContain('listingType in ["rentSell", "sell"]');
+  });
+
+  it("asks for sellable dresses only when the kind is sale", async () => {
+    await getDressPage(parseDressQuery({}), OrderKind.Sale);
+
+    const query = lastQuery();
+    expect(query.match(/listingType in \["rentSell", "sell"\] && salePrice > 0/g)).toHaveLength(2);
+    expect(query).not.toContain('!= "sell"');
+  });
+
+  // On /sale the price shown is the sale price, so that is what sorts.
+  it("sorts /sale by sale price", async () => {
+    await getDressPage(parseDressQuery({ sort: "price-asc" }), OrderKind.Sale);
+
+    expect(lastQuery()).toContain("order(salePrice asc, _id asc)");
+  });
+
   it("binds tag filters rather than interpolating them into the query", async () => {
     await getDressPage(parseDressQuery({ filter: ["ball"] }));
 
@@ -100,5 +126,73 @@ describe("searchDresses", () => {
     await expect(searchDresses("   ")).resolves.toEqual([]);
 
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
+
+// Every purchase rule reads these two fields. Dropped from a projection, the
+// fallbacks read every dress as rent-only and every purchase is refused, while
+// the route tests (whose fake always returns them) stay green.
+describe("the projections purchases depend on", () => {
+  it("prices with the sale fields", async () => {
+    await getDressPricing("d1");
+
+    expect(lastQuery()).toContain("salePrice");
+    expect(lastQuery()).toContain("listingType");
+  });
+
+  it("fetches a whole dress with them", async () => {
+    await getDress("d1");
+
+    expect(lastQuery()).toContain("salePrice");
+    expect(lastQuery()).toContain("listingType");
+  });
+
+  it("lists dresses with them", async () => {
+    await getDressPage(parseDressQuery({}), OrderKind.Sale);
+
+    expect(lastQuery()).toContain("salePrice");
+    expect(lastQuery()).toContain("listingType");
+  });
+
+  it("keeps sell-only dresses out of the hero", async () => {
+    await getHeroPool(0, 10);
+
+    expect(lastQuery()).toContain('coalesce(listingType, "rent") != "sell"');
+  });
+});
+
+// The quantity is the cap on how many of each size are sold. If a projection
+// drops it, every dress reads as having nothing for sale.
+describe("the sale quantity in queries", () => {
+  it("is fetched for pricing and for the whole dress", async () => {
+    await getDressPricing("d1");
+    expect(lastQuery()).toContain("saleQuantity");
+
+    await getDress("d1");
+    expect(lastQuery()).toContain("saleQuantity");
+  });
+
+  it("keeps a dress with nothing for sale off /sale", async () => {
+    await getDressPage(parseDressQuery({}), OrderKind.Sale);
+
+    // Every size, or a dress selling only one of the others vanishes from /sale.
+    for (const size of ["xs", "s", "m", "l", "xl"]) {
+      expect(lastQuery()).toContain(`saleQuantity.${size} > 0`);
+    }
+  });
+
+  it("on /sale, filters a size by what is for sale, not what is owned", async () => {
+    await getDressPage(parseDressQuery({ filter: ["L"] }), OrderKind.Sale);
+
+    expect(lastQuery()).toContain("(saleQuantity.l > 0)");
+    expect(lastQuery()).not.toContain("l >= 1");
+  });
+
+  // The admin Sales tab reads the quantity off the catalogue (the sold banner
+  // and the record-sale note); dropped from the listing projection, both break.
+  it("is fetched with the admin catalogue", async () => {
+    await getCatalogue();
+
+    expect(lastQuery()).toMatch(/]{[^}]*saleQuantity/);
   });
 });

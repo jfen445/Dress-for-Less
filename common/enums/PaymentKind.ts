@@ -5,4 +5,6 @@
 export enum PaymentKind {
   Rental = "rental",
   TryOn = "tryOn",
+  // A purchase. Stored in BookingSchema like a rental (kind: "sale").
+  Sale = "sale",
 }

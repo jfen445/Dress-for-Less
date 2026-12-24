@@ -29,7 +29,14 @@ export const stripeModule = {
 
 export const QUOTED_CENTS = 16_500;
 
-export function resetStripe(quotedCents: number = QUOTED_CENTS) {
+// Whose intent it is, as pages/api/payment/intent.ts stamps it. The reserve
+// refuses an intent that isn't the caller's or is for another kind of order.
+export const INTENT_OWNER = "customer@example.com";
+
+export function resetStripe(
+  quotedCents: number = QUOTED_CENTS,
+  metadata: Record<string, string> = { email: INTENT_OWNER },
+) {
   paymentIntents.retrieve.mockReset();
   paymentIntents.update.mockReset();
   paymentIntents.cancel.mockReset();
@@ -42,7 +49,7 @@ export function resetStripe(quotedCents: number = QUOTED_CENTS) {
     id,
     status: "requires_payment_method",
     amount: quotedCents,
-    metadata: {},
+    metadata,
     receipt_email: null,
   }));
   paymentIntents.update.mockImplementation(async (id: string, params: any) => ({

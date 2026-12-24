@@ -9,6 +9,7 @@ import Spinner from "@/components/Spinner";
 import Seo from "@/components/Seo";
 import { DeliveryType } from "../../common/enums/DeliveryType";
 import { sizedImageUrl } from "../../sanity/lib/image";
+import { isSaleRow } from "../../lib/dresses/listingType";
 
 enum Selected {
   Previous,
@@ -51,7 +52,13 @@ const Tabs = ({
 
 const formatDate = (date: string) => dayjs(date).format("D MMMM YYYY");
 
-const OrderItemRow = ({ item }: { item: BookingItem }) => (
+const OrderItemRow = ({
+  item,
+  isPurchase,
+}: {
+  item: BookingItem;
+  isPurchase: boolean;
+}) => (
   <div className="flex space-x-4 py-6 first:pt-0 last:pb-0 sm:space-x-6 lg:space-x-8">
     <img
       alt={item.dress?.name ?? ""}
@@ -66,7 +73,9 @@ const OrderItemRow = ({ item }: { item: BookingItem }) => (
         <p className="text-sm text-gray-500">{item.dress.brand}</p>
       )}
       <p className="truncate text-sm text-gray-500">
-        <span>Booked for: {formatDate(item.dateBooked)}</span>{" "}
+        <span>
+          {isPurchase ? "Bought" : "Booked for"}: {formatDate(item.dateBooked)}
+        </span>{" "}
         <span aria-hidden="true" className="mx-1 text-gray-400">
           &middot;
         </span>{" "}
@@ -108,12 +117,16 @@ const OrderCard = ({ order }: { order: Booking }) => (
         )}
       </div>
       <p className="text-sm font-medium text-gray-900">
-        Total: ${order.totalPrice}
+        Total: ${Number(order.totalPrice ?? 0).toFixed(2)}
       </p>
     </div>
     <div className="divide-y divide-gray-100">
       {order.items.map((item, index) => (
-        <OrderItemRow key={item._id ?? index} item={item} />
+        <OrderItemRow
+          key={item._id ?? index}
+          item={item}
+          isPurchase={isSaleRow(order)}
+        />
       ))}
     </div>
   </div>
@@ -150,12 +163,19 @@ const Orders = () => {
         const primaryDate = (order: Booking) =>
           dayjs(order.items[0]?.dateBooked);
 
+        // A purchase's date is the day it was bought, so it is upcoming until
+        // it has been posted rather than by date.
+        const isUpcoming = (order: Booking) =>
+          isSaleRow(order)
+            ? !order.isShipped
+            : primaryDate(order).isAfter(today);
+
         const upcoming = orders
-          .filter((order) => primaryDate(order).isAfter(today))
+          .filter(isUpcoming)
           .sort((a, b) => primaryDate(a).diff(primaryDate(b)));
 
         const previous = orders
-          .filter((order) => !primaryDate(order).isAfter(today))
+          .filter((order) => !isUpcoming(order))
           .sort((a, b) => primaryDate(b).diff(primaryDate(a)));
 
         setUpcomingOrders(upcoming);

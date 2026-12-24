@@ -2,7 +2,7 @@ import { GetServerSideProps } from "next";
 import { getAllDressIds } from "../sanity/sanity.query";
 import { absoluteUrl } from "../lib/utils/seo";
 
-const STATIC_PATHS = ["/", "/dresses", "/faq"];
+const STATIC_PATHS = ["/", "/dresses", "/sale", "/faq"];
 
 function buildSitemap(dressIds: { _id: string; _updatedAt: string }[]) {
   const staticUrls = STATIC_PATHS.map(

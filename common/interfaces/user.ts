@@ -1,5 +1,6 @@
 import { BookingStatus } from "../enums/BookingStatus";
 import { DeliveryType } from "../enums/DeliveryType";
+import { OrderKind } from "../enums/OrderKind";
 
 export interface IUser {
   mongoID?: string;
@@ -14,6 +15,8 @@ export interface IUser {
 export interface ICart {
   dressId: string;
   userId: string;
+  // OrderKind; absent means rental.
+  kind?: OrderKind;
   dateBooked: string;
   size: string;
   deliveryType: DeliveryType;
@@ -35,6 +38,8 @@ export interface IBookingItem {
 
 export interface IBooking {
   userId: string;
+  // OrderKind; absent means rental.
+  kind?: string;
   items: IBookingItem[];
   totalPrice: number;
   billingAddress: IAddress;

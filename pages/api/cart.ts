@@ -11,7 +11,8 @@ import {
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "./auth/[...nextauth]";
 import { findUser } from "../../lib/db/user-dao";
-import { DeliveryType } from "../../common/enums/DeliveryType";
+import { cartLineError, isSaleLine } from "../../lib/cart/cartLine";
+import { OrderKind } from "../../common/enums/OrderKind";
 
 export default async function handler(
   req: NextApiRequest,
@@ -46,27 +47,18 @@ export default async function handler(
   } else if (req.method == "POST") {
     const cart: CartType = req.body.cartItem;
 
-    if (
-      !cart.dressId ||
-      !cart.userId ||
-      (cart.deliveryType !== DeliveryType.Delivery &&
-        cart.deliveryType !== DeliveryType.Pickup)
-    ) {
-      return res.status(404).json({
-        message: "Invalid cart item",
-      });
+    const lineError = cartLineError(cart);
+    if (lineError || !cart.userId) {
+      return res
+        .status(404)
+        .json({ message: lineError ?? "Invalid cart item" });
     }
 
     if (String(cart.userId) !== sessionUserId) {
       return res.status(403).json({ error: "Forbidden" });
     }
 
-    const cartItem = await getCartItem(
-      cart.userId,
-      cart.dressId,
-      cart.size,
-      cart.dateBooked,
-    );
+    const cartItem = await getCartItem(cart);
 
     if (cartItem) {
       return res.status(404).json({
@@ -77,6 +69,7 @@ export default async function handler(
     let newCartItem: ICart = {
       dressId: cart.dressId,
       userId: cart.userId,
+      kind: isSaleLine(cart) ? OrderKind.Sale : OrderKind.Rental,
       dateBooked: cart.dateBooked,
       size: cart.size,
       deliveryType: cart.deliveryType,

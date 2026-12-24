@@ -187,6 +187,22 @@ describe("payment_intent.succeeded", () => {
     });
   });
 
+  // Purchases are Booking rows like rentals, so they confirm the same way;
+  // only the try-on kind is routed elsewhere.
+  it("confirms a sale hold through the rental confirmer", async () => {
+    seedBooking({
+      kind: "sale",
+      paymentIntent: PAYMENT_INTENT,
+      paymentSuccess: false,
+      reservedAt: "2026-05-31T21:00:00.000Z",
+    });
+
+    await deliver(succeeded({ kind: PaymentKind.Sale }));
+
+    expect(confirmReservation).toHaveBeenCalledWith(PAYMENT_INTENT, expect.anything());
+    expect(confirmTryOnReservation).not.toHaveBeenCalled();
+  });
+
   it("routes a try-on payment to the try-on confirmer", async () => {
     // Without the kind marker every successful try-on would look like an
     // orphaned rental charge and raise an alarm.
@@ -231,6 +247,18 @@ describe("a payment with nothing behind it", () => {
 
     expect(paymentIntents.cancel).not.toHaveBeenCalled();
     expect(paymentIntents.update).not.toHaveBeenCalled();
+  });
+
+  // A purchase with no row is the same emergency as a rental with none: money
+  // taken for a dress nobody is holding.
+  it("raises the booking alert for a purchase payment", async () => {
+    await deliver(succeeded({ kind: PaymentKind.Sale }));
+
+    expect(adminAlerts()).toHaveLength(1);
+    expect(adminAlerts()[0][0]).toMatchObject({
+      subject: expect.stringContaining("charged with no booking"),
+    });
+    expect(adminAlerts()[0][0].subject).not.toContain("try-on");
   });
 
   it("raises the try-on flavour of the alert for a try-on payment", async () => {

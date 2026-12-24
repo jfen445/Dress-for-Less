@@ -7,6 +7,7 @@ import {
   NoSymbolIcon,
   CalendarIcon,
   TicketIcon,
+  ShoppingBagIcon,
 } from "@heroicons/react/20/solid";
 import { AdminTabs } from "../../../common/enums/AdminTabs";
 
@@ -23,6 +24,7 @@ const initialTabList = [
     icon: TruckIcon,
     current: false,
   },
+  { name: AdminTabs.Sales, href: "#", icon: ShoppingBagIcon, current: false },
   { name: AdminTabs.Users, href: "#", icon: UsersIcon, current: false },
   { name: AdminTabs.Dresses, href: "#", icon: AcademicCapIcon, current: false },
   { name: AdminTabs.BlockOuts, href: "#", icon: NoSymbolIcon, current: false },

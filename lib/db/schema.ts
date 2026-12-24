@@ -70,6 +70,10 @@ const bookingItemSchema = new Schema({
 const bookingSchema = new Schema(
   {
     userId: { type: mongoose.Schema.ObjectId, required: true },
+    // OrderKind. A sale is a booking whose item blocks from the sale date to
+    // SALE_BLOCKED_UNTIL, so rental availability subtracts the sold copy.
+    // Absent on every row written before sales existed, which are rentals.
+    kind: { type: String, required: false, default: "rental" },
     items: { type: [bookingItemSchema], required: true },
     totalPrice: { type: Number, required: true },
     billingAddress: { type: billingAddressSchema, required: false },
@@ -133,7 +137,14 @@ const BookingSchema =
 const cartSchema = new Schema({
   dressId: { type: String, required: true },
   userId: { type: String, required: true },
-  dateBooked: { type: String, required: true },
+  // OrderKind; absent means rental. A sale line has no event date.
+  kind: { type: String, required: false, default: "rental" },
+  dateBooked: {
+    type: String,
+    required(this: { kind?: string }) {
+      return this.kind !== "sale";
+    },
+  },
   size: { type: String, required: true },
   deliveryType: { type: String, required: true },
 });

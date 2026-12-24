@@ -41,7 +41,7 @@ const ComingSoon = () => {
                   Book through Instagram
                 </a>
                 <a
-                  href="mailto:dressforless@gmail.com"
+                  href="mailto:dressforlessnz@gmail.com"
                   target="_blank"
                   className="text-sm/6 font-semibold text-gray-900"
                 >

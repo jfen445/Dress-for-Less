@@ -3,7 +3,7 @@ import { BookingSchema } from "./schema";
 import { auckland } from "../utils/timezone";
 
 const BOOKING_PROJECTION =
-  "userId items totalPrice billingAddress tracking isShipped isReturned paymentIntent paymentSuccess reservedAt status couponIds discountAmount orderNumber createdAt";
+  "userId kind items totalPrice billingAddress tracking isShipped isReturned paymentIntent paymentSuccess reservedAt status couponIds discountAmount orderNumber createdAt";
 
 // Every booking row blocks its date, paid or not — an unpaid reservation acting
 // as a hold is the whole mechanism by which checkout secures a dress before
@@ -50,6 +50,8 @@ export async function getBookingAvailabilityByDress(
       $project: {
         _id: 0,
         bookingId: "$_id",
+        // Sales count toward a size's "For sale" quantity (saleAvailability).
+        kind: 1,
         orderNumber: 1,
         paymentIntent: 1,
         paymentSuccess: 1,
@@ -78,6 +80,8 @@ export async function getCurrentlyActiveBookingsByDress() {
     {
       $match: {
         paymentSuccess: true,
+        // "Currently rented" on the Dresses tab; a sold copy is gone, not out.
+        kind: { $ne: "sale" },
         "items.blockedFrom": { $lte: today },
         "items.blockedUntil": { $gte: today },
       },
@@ -98,7 +102,13 @@ export async function getCurrentlyActiveBookingsByDress() {
 // their dress was booked.
 export async function getBookingsByUser(userId: String) {
   return BookingSchema.find(
-    { userId, $or: [{ paymentSuccess: true }, { reservedAt: null }] },
+    {
+      userId,
+      $or: [{ paymentSuccess: true }, { reservedAt: null }],
+      // An offline sale is recorded against the admin who made it; it is the
+      // shop's record, not the admin's own order.
+      $nor: [{ kind: "sale", paymentIntent: "ADMIN_MANUAL" }],
+    },
     BOOKING_PROJECTION,
   );
 }
@@ -145,12 +155,16 @@ export async function findOwnBookingHolds(
   userId: string,
   items: { dressId: String; size?: String; dateBooked: String }[],
   excludePaymentIntent: string,
+  // A purchase's dateBooked is the day it was reserved, so a retry after
+  // midnight would miss yesterday's hold. Purchases match on dress and size.
+  sale = false,
 ): Promise<string[]> {
   if (items.length === 0) return [];
 
   const holds = await BookingSchema.find(
     {
       userId,
+      kind: sale ? "sale" : { $ne: "sale" },
       paymentSuccess: { $ne: true },
       reservedAt: { $ne: null },
       paymentIntent: { $ne: excludePaymentIntent },
@@ -159,7 +173,7 @@ export async function findOwnBookingHolds(
           $or: items.map((item) => ({
             dressId: item.dressId,
             size: item.size,
-            dateBooked: item.dateBooked,
+            ...(sale ? {} : { dateBooked: item.dateBooked }),
           })),
         },
       },
@@ -229,6 +243,9 @@ export async function getBookingsByDateRange(startDate: string, endDate: string)
     {
       $match: {
         paymentSuccess: true,
+        // A sold dress isn't coming back. Its SALE_BLOCKED_UNTIL return date
+        // already keeps it out of any real range; this says so outright.
+        kind: { $ne: "sale" },
         items: {
           $elemMatch: { returnDate: { $gte: startDate, $lte: endDate } },
         },

@@ -97,6 +97,13 @@ describe("buildDressFilterClause", () => {
     expect(clause).toBe(" && (m >= 1)");
   });
 
+  // A dress can own an M it isn't selling; on /sale, M means "M for sale".
+  it("on /sale, filters a size by its sale quantity", () => {
+    const { clause } = buildDressFilterClause(query({ filter: ["M", "L"] }), true);
+
+    expect(clause).toBe(" && (saleQuantity.m > 0 || saleQuantity.l > 0)");
+  });
+
   // Sizes are the one filter that cannot ride as a bound parameter: they name
   // document fields rather than compare against them, so they are interpolated
   // into the query text. The clause must therefore be built from SIZE_VALUES

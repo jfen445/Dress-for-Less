@@ -148,3 +148,27 @@ export async function createCoupon(data: {
 export async function deleteCoupon(id: string) {
   return api.delete(`/api/admin/coupons?id=${id}`);
 }
+
+// ------------------------------------------------------------------ sales
+
+export async function recordOfflineSale(data: {
+  dressId: string;
+  size: string;
+  // Omitted to use the dress's sale price.
+  price?: number;
+  buyerName?: string;
+  notes?: string;
+}) {
+  return api.post(`/api/admin/sales`, data);
+}
+
+export async function updateSale(
+  bookingId: string,
+  data: { isShipped?: boolean; tracking?: string },
+) {
+  return api.patch(`/api/admin/sales?bookingId=${bookingId}`, data);
+}
+
+export async function cancelSale(bookingId: string) {
+  return api.delete(`/api/admin/sales?bookingId=${bookingId}`);
+}

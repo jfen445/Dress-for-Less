@@ -104,7 +104,7 @@ const HolidayPage = () => (
           If you&apos;d like to keep your dress for both Christmas and New
           Year&apos;s, please{" "}
           <a
-            href="mailto:dressforless@gmail.com"
+            href="mailto:dressforlessnz@gmail.com"
             className="font-medium text-secondary-pink underline underline-offset-2"
           >
             contact us

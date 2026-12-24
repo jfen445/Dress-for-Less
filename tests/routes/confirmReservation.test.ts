@@ -12,6 +12,8 @@ import { paymentIntents, resetStripe } from "../fakes/stripe";
 import {
   getNextOrderNumber,
   redeemCoupons,
+  removeItemFromCartByFields,
+  removeSaleItemFromCart,
   resetDaoSpies,
   sendEmail,
 } from "../fakes/daos";
@@ -232,5 +234,52 @@ describe("nothing to confirm", () => {
     expect(booking).toBeUndefined();
     expect(getNextOrderNumber).not.toHaveBeenCalled();
     expect(sendEmail).not.toHaveBeenCalled();
+  });
+});
+
+describe("purchases", () => {
+  const sale = () =>
+    reservation({
+      kind: "sale",
+      items: [
+        {
+          dressId,
+          size: "M",
+          dateBooked: "2026-06-01",
+          deliveryType: "Delivery",
+          blockedFrom: "2026-06-01",
+          blockedUntil: "9999-12-31",
+          price: 200,
+        },
+      ],
+    });
+
+  // The sale's cart line has no event date, so matching on the row's
+  // dateBooked (the day it was bought) would leave it in the cart.
+  it("clears the sale's cart line by dress and size", async () => {
+    sale();
+
+    await confirmReservation(PAYMENT_INTENT);
+
+    expect(removeSaleItemFromCart).toHaveBeenCalledWith(userId, dressId, "M");
+    expect(removeItemFromCartByFields).not.toHaveBeenCalled();
+  });
+
+  it("sends an order confirmation rather than a booking one", async () => {
+    sale();
+
+    await confirmReservation(PAYMENT_INTENT);
+
+    const [[receipt]] = receiptsSentTo(CUSTOMER_EMAIL);
+    expect((receipt as any).subject).toBe("Your Dress for Less Order Confirmation");
+  });
+
+  it("still allocates an order number from the shared sequence", async () => {
+    sale();
+
+    await confirmReservation(PAYMENT_INTENT);
+
+    expect(getNextOrderNumber).toHaveBeenCalledTimes(1);
+    expect(bookingFor(PAYMENT_INTENT)!.paymentSuccess).toBe(true);
   });
 });

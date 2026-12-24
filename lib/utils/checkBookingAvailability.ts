@@ -5,6 +5,9 @@ import {
   isDateBlockedForRange,
 } from "./bookingWindow";
 import { DeliveryType } from "../../common/enums/DeliveryType";
+import { isRentable, isSellable, saleQuotaFor } from "../dresses/listingType";
+import { saleAvailability, type SaleAvailability } from "./saleAvailability";
+import { auckland } from "./timezone";
 
 // Server-side counterpart to the Calendar's disabledDays stock-count check —
 // shared so the client and server can never disagree about what's bookable.
@@ -70,6 +73,9 @@ export type AvailabilityOptions = {
   // date be derived from eventDate — passing one derived at the call site would
   // be the same thing said less safely.
   returnDate?: string;
+  // Admin paths: a dress Studio no longer rents may still have bookings to
+  // edit or add by hand. Stock and overlaps still apply.
+  ignoreListing?: boolean;
 };
 
 // Which existing rows block a booking of `eventDate`, counted against the
@@ -88,10 +94,13 @@ export async function findBlockingBookings(
     excludeBookingId,
     alsoConsider,
     returnDate,
+    ignoreListing,
   } = options;
 
   const dress = await getDressPricing(dressId);
-  if (!dress) return { available: false, stock: 0, blocking: [] };
+  if (!dress || (!ignoreListing && !isRentable(dress))) {
+    return { available: false, stock: 0, blocking: [] };
+  }
 
   const stock = Number(dress[size.toLowerCase()] ?? 0);
   if (stock <= 0) return { available: false, stock: 0, blocking: [] };
@@ -135,4 +144,59 @@ export async function isBookingAvailable(
     { excludePaymentIntent, outranking, excludeBookingId },
   );
   return available;
+}
+
+export type SaleCheckOptions = Pick<
+  AvailabilityOptions,
+  "excludePaymentIntent" | "outranking" | "excludeBookingId" | "alsoConsider"
+> & {
+  // Auckland YYYY-MM-DD the sale's window starts on. Injected for tests.
+  today?: string;
+  // An admin recording an offline sale may sell a dress not listed for sale.
+  // Stock and future rentals still apply.
+  ignoreListing?: boolean;
+};
+
+// Can one copy of this size be sold now? The rule itself is
+// saleAvailability (shared with the product page); this fetches its inputs
+// and applies the same exclusions and race ordering as the rental check.
+export async function findSaleBlockers(
+  dressId: string,
+  size: string,
+  options: SaleCheckOptions = {},
+): Promise<SaleAvailability & { blocking: BlockingRow[] }> {
+  const { excludePaymentIntent, outranking, excludeBookingId, alsoConsider } =
+    options;
+  const today = options.today ?? auckland.now().format("YYYY-MM-DD");
+
+  const dress = await getDressPricing(dressId);
+  if (!dress || (!options.ignoreListing && !isSellable(dress))) {
+    return { available: false, stock: 0, peak: 0, sold: 0, quota: 0, blocking: [] };
+  }
+  const stock = Number(dress[size.toLowerCase()] ?? 0);
+  // An admin recording a sale that already happened may go past the quantity.
+  const quota = options.ignoreListing ? null : saleQuotaFor(dress, size);
+
+  const existing = await getBookingAvailabilityByDress(
+    dressId,
+    excludePaymentIntent,
+    excludeBookingId,
+  );
+  const blocking = [...existing, ...(alsoConsider ?? [])].filter(
+    (row: BlockingRow) =>
+      row.dressId === dressId &&
+      row.size === size &&
+      row.blockedUntil > today &&
+      (!outranking || outranksReservation(row, outranking)),
+  );
+
+  return { ...saleAvailability(stock, blocking, size, today, quota), blocking };
+}
+
+export async function isSaleAvailable(
+  dressId: string,
+  size: string,
+  options: SaleCheckOptions = {},
+): Promise<boolean> {
+  return (await findSaleBlockers(dressId, size, options)).available;
 }

@@ -9,9 +9,14 @@ vi.mock("../../../../lib/db/booking-dao", () => ({
   getBookingAvailabilityByDress: vi.fn(),
 }));
 
-const { outranksReservation } = await import(
-  "../../../../lib/utils/checkBookingAvailability"
+const { outranksReservation, findBlockingBookings, findSaleBlockers } =
+  await import("../../../../lib/utils/checkBookingAvailability");
+const { getDressPricing } = await import("../../../../sanity/sanity.query");
+const { getBookingAvailabilityByDress } = await import(
+  "../../../../lib/db/booking-dao"
 );
+const { DeliveryType } = await import("../../../../common/enums/DeliveryType");
+const { SALE_BLOCKED_UNTIL } = await import("../../../../lib/utils/bookingWindow");
 
 const candidate = { reservedAt: "2026-06-01T10:00:00.000Z", paymentIntent: "pi_200" };
 
@@ -129,5 +134,82 @@ describe("outranksReservation", () => {
         ).toHaveLength(1);
       }
     }
+  });
+});
+
+describe("listing type gates", () => {
+  const pricing = vi.mocked(getDressPricing);
+  const rows = vi.mocked(getBookingAvailabilityByDress);
+
+  it("refuses to rent a Sell only dress", async () => {
+    pricing.mockResolvedValue({ _id: "d1", salePrice: 100, listingType: "sell", m: 3, saleQuantity: { m: 3 } });
+    rows.mockResolvedValue([]);
+
+    const check = await findBlockingBookings("d1", "M", "2027-02-10", DeliveryType.Delivery);
+    expect(check.available).toBe(false);
+  });
+
+  it("refuses to sell a rental-only dress", async () => {
+    pricing.mockResolvedValue({ _id: "d1", price: 50, salePrice: 100, m: 3 });
+    rows.mockResolvedValue([]);
+
+    const check = await findSaleBlockers("d1", "M", { today: "2027-01-10" });
+    expect(check.available).toBe(false);
+  });
+
+  // The rental check needs no special case for sales: an open-ended window
+  // overlaps every future date, so the sold copy simply counts.
+  it("a sold copy blocks rentals of that size on any later date", async () => {
+    pricing.mockResolvedValue({ _id: "d1", price: 50, salePrice: 100, listingType: "rentSell", m: 1, saleQuantity: { m: 1 } });
+    rows.mockResolvedValue([
+      { dressId: "d1", size: "M", blockedFrom: "2027-01-10", blockedUntil: SALE_BLOCKED_UNTIL, paymentSuccess: true },
+    ]);
+
+    const check = await findBlockingBookings("d1", "M", "2030-06-10", DeliveryType.Delivery);
+    expect(check.available).toBe(false);
+  });
+});
+
+describe("findSaleBlockers", () => {
+  const pricing = vi.mocked(getDressPricing);
+  const rows = vi.mocked(getBookingAvailabilityByDress);
+  const sellable = { _id: "d1", price: 50, salePrice: 100, listingType: "rentSell", m: 1, saleQuantity: { m: 1 } };
+
+  it("sells a copy with no future rentals", async () => {
+    pricing.mockResolvedValue(sellable);
+    rows.mockResolvedValue([
+      { dressId: "d1", size: "M", blockedFrom: "2026-12-01", blockedUntil: "2027-01-05", paymentSuccess: true },
+    ]);
+
+    expect((await findSaleBlockers("d1", "M", { today: "2027-01-10" })).available).toBe(true);
+  });
+
+  it("refuses a copy with a future rental", async () => {
+    pricing.mockResolvedValue(sellable);
+    rows.mockResolvedValue([
+      { dressId: "d1", size: "M", blockedFrom: "2027-03-01", blockedUntil: "2027-03-05", paymentSuccess: true },
+    ]);
+
+    const check = await findSaleBlockers("d1", "M", { today: "2027-01-10" });
+    expect(check.available).toBe(false);
+    expect(check.blocking).toHaveLength(1);
+  });
+
+  // The reserve's post-write recheck: a later unpaid reservation for the same
+  // copy gives way to us rather than both backing out.
+  it("with outranking, ignores a later reservation", async () => {
+    pricing.mockResolvedValue(sellable);
+    rows.mockResolvedValue([
+      {
+        dressId: "d1", size: "M", blockedFrom: "2027-01-10", blockedUntil: SALE_BLOCKED_UNTIL,
+        reservedAt: "2027-01-10T10:00:00.001Z", paymentIntent: "pi_later",
+      },
+    ]);
+
+    const check = await findSaleBlockers("d1", "M", {
+      today: "2027-01-10",
+      outranking: { reservedAt: "2027-01-10T10:00:00.000Z", paymentIntent: "pi_us" },
+    });
+    expect(check.available).toBe(true);
   });
 });

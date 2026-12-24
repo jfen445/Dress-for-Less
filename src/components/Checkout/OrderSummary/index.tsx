@@ -17,10 +17,12 @@ import { ProductContext } from "..";
 import {
   calculateShippingFee,
   hasDeliveryItem,
-  RURAL_SURCHARGE,
-  SHIPPING_FEE,
+  ruralSurchargeFor,
+  baseShippingFee,
 } from "../../../../lib/utils/deliveryRules";
 import { DeliveryType } from "../../../../common/enums/DeliveryType";
+import { isSaleLine, orderKindOfLines } from "../../../../lib/cart/cartLine";
+import { OrderKind } from "../../../../common/enums/OrderKind";
 
 const OrderSummary = () => {
   const { userInfo } = useUserContext();
@@ -34,13 +36,20 @@ const OrderSummary = () => {
     validatedAddress,
   } = React.useContext(ProductContext);
 
+  const kind = orderKindOfLines(products) ?? OrderKind.Rental;
+  // Purchases waive the surcharge, so a rural purchase shows no rural line.
+  const ruralSurcharge = ruralSurchargeFor(kind);
   const isRuralDelivery = validatedAddress?.isRuralDelivery ?? false;
+  const showRuralLine = isRuralDelivery && ruralSurcharge > 0;
 
   // Display-only: the base shipping line, shown separately from the rural
   // surcharge line below so the two don't visually double up.
   const baseShippingCost = React.useCallback(() => {
-    return hasDeliveryItem(products) ? SHIPPING_FEE.toFixed(2) : "0.00";
-  }, [products]);
+    return hasDeliveryItem(products) ? baseShippingFee(kind).toFixed(2) : "0.00";
+  }, [products, kind]);
+
+  const shippingLabel =
+    kind === OrderKind.Sale && baseShippingCost() === "0.00" ? "Free" : `$${baseShippingCost()}`;
 
   // Total shipping-related fee (base + rural surcharge, if any) — used for
   // the actual total/Stripe amount, not for display.
@@ -48,8 +57,9 @@ const OrderSummary = () => {
     return calculateShippingFee(
       hasDeliveryItem(products),
       isRuralDelivery,
+      kind,
     ).toFixed(2);
-  }, [products, isRuralDelivery]);
+  }, [products, isRuralDelivery, kind]);
 
   React.useEffect(() => {
     if (!userInfo?._id) return;
@@ -133,9 +143,11 @@ const OrderSummary = () => {
                 <div className="flex-auto space-y-1">
                   <h3>{product.name}</h3>
                   <p className="text-gray-500">{product.size}</p>
-                  <p className="text-gray-500">
-                    {formatDate(product.dateBooked)}
-                  </p>
+                  {!isSaleLine(product) && (
+                    <p className="text-gray-500">
+                      {formatDate(product.dateBooked)}
+                    </p>
+                  )}
                   <p className="text-gray-500">
                     {formatDeliveryType(product.deliveryType)}
                   </p>
@@ -162,13 +174,13 @@ const OrderSummary = () => {
 
             <div className="flex items-center justify-between">
               <dt className="text-gray-600">Shipping</dt>
-              <dd>${baseShippingCost()}</dd>
+              <dd>{shippingLabel}</dd>
             </div>
 
-            {isRuralDelivery && (
+            {showRuralLine && (
               <div className="flex items-center justify-between">
                 <dt className="text-gray-600">Rural delivery surcharge</dt>
-                <dd>${RURAL_SURCHARGE.toFixed(2)}</dd>
+                <dd>${ruralSurcharge.toFixed(2)}</dd>
               </div>
             )}
 
@@ -216,13 +228,13 @@ const OrderSummary = () => {
 
                 <div className="flex items-center justify-between">
                   <dt className="text-gray-600">Shipping</dt>
-                  <dd>${baseShippingCost()}</dd>
+                  <dd>{shippingLabel}</dd>
                 </div>
 
-                {isRuralDelivery && (
+                {showRuralLine && (
                   <div className="flex items-center justify-between">
                     <dt className="text-gray-600">Rural delivery surcharge</dt>
-                    <dd>${RURAL_SURCHARGE.toFixed(2)}</dd>
+                    <dd>${ruralSurcharge.toFixed(2)}</dd>
                   </div>
                 )}
               </dl>

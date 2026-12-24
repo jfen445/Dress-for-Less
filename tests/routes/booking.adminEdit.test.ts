@@ -230,3 +230,106 @@ describe("PATCH /api/booking — editing a booking's own dates", () => {
     expect((await edit([line()])).status).toBe(403);
   });
 });
+
+// Sales are managed from the Sales tab. A rental edit would give one a real
+// return date and quietly put the sold copy back into rental stock.
+describe("PATCH/DELETE /api/booking — sales are off limits", () => {
+  const SALE_ID = "507f1f77bcf86cd799439055";
+
+  const seedSale = (over: Record<string, unknown> = {}) =>
+    db.bookings.push({
+      _id: SALE_ID,
+      userId: customerId,
+      kind: "sale",
+      items: [
+        {
+          _id: "sale-item",
+          dressId,
+          size: "S",
+          dateBooked: "2026-06-01",
+          deliveryType: "Delivery",
+          blockedFrom: "2026-06-01",
+          blockedUntil: "9999-12-31",
+          price: 240,
+        },
+      ],
+      totalPrice: 255,
+      paymentIntent: "pi_sale",
+      paymentSuccess: true,
+      reservedAt: null,
+      ...over,
+    } as any);
+
+  const call = async (method: string, body: Record<string, unknown> = {}) => {
+    const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+      method: method as any,
+      query: { bookingId: SALE_ID },
+      body,
+    });
+    await handler(req, res);
+    return res._getStatusCode();
+  };
+
+  it("refuses a full edit of a sale", async () => {
+    seedSale();
+
+    const status = (await edit([line({ itemId: "sale-item", size: "S" })], { bookingId: SALE_ID })).status;
+
+    expect(status).toBe(409);
+    expect(db.bookings.find((b) => b._id === SALE_ID)!.items[0].blockedUntil).toBe("9999-12-31");
+  });
+
+  it("refuses a partial patch of a sale", async () => {
+    seedSale();
+
+    expect(await call("PATCH", { bookingObj: { kind: "rental" } })).toBe(409);
+    expect((db.bookings.find((b) => b._id === SALE_ID) as any).kind).toBe("sale");
+  });
+
+  // Unpaid, it is a live PaymentIntent that only reconcileReservation may destroy.
+  it("refuses to delete a sale, paid or not", async () => {
+    seedSale({ paymentSuccess: false, reservedAt: "2026-05-31T20:55:00.000Z" });
+
+    expect(await call("DELETE")).toBe(409);
+    expect(db.bookings.some((b) => b._id === SALE_ID)).toBe(true);
+  });
+});
+
+describe("PATCH /api/booking — a dress Studio stopped renting", () => {
+  it("still lets its existing bookings be edited", async () => {
+    db.dresses.set(dressId, { ...db.dresses.get(dressId)!, listingType: "sell", salePrice: 240 } as any);
+
+    const { status } = await edit([line()]);
+
+    expect(status).toBe(200);
+  });
+});
+
+describe("PATCH /api/booking — prices and kinds", () => {
+  it("asks for a price when the dress has no rental price", async () => {
+    db.dresses.set(dressId, {
+      ...db.dresses.get(dressId)!,
+      price: undefined,
+      listingType: "sell",
+      salePrice: 240,
+    } as any);
+
+    const { status } = await edit([line()]);
+
+    expect(status).toBe(400);
+    expect(db.bookings.find((b) => b._id === bookingId)!.totalPrice).toBe(DRESS_PRICE);
+  });
+
+  // The quick patch copies every key it is given; kind must not be one.
+  it("won't turn a rental into a sale", async () => {
+    const { req, res } = createMocks<NextApiRequest, NextApiResponse>({
+      method: "PATCH",
+      query: { bookingId },
+      body: { bookingObj: { kind: "sale" } },
+    });
+    await handler(req, res);
+
+    expect(res._getStatusCode()).toBe(400);
+    expect((db.bookings.find((b) => b._id === bookingId) as any).kind).toBeUndefined();
+  });
+});

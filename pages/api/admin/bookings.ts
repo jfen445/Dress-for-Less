@@ -146,6 +146,15 @@ export default async function handler(
           .status(400)
           .json({ message: "Price must be a number of zero or more" });
       }
+      // A Sell only dress has no rental price to fall back to.
+      if (!hasPriceOverride(item.price)) {
+        const dress = await getDressPricing(item.dressId);
+        if (dress && !Number.isFinite(parseInt(dress.price))) {
+          return res.status(400).json({
+            message: "This dress has no rental price; enter the price to charge",
+          });
+        }
+      }
     }
 
     let userId = bodyUserId;
@@ -194,7 +203,7 @@ export default async function handler(
         // The lines already accepted from this same request aren't written
         // yet, so without them two overlapping lines would each be checked
         // against a world not containing the other, and both would pass.
-        { alsoConsider: bookingItems, returnDate },
+        { alsoConsider: bookingItems, returnDate, ignoreListing: true },
       );
       if (!available)
         return res.status(409).json({

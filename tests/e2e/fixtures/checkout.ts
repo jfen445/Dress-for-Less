@@ -35,8 +35,15 @@ export async function selectDeliveryAddress(
     address: data.addressDetail(detail),
   });
 
-  await page.locator("#address").fill("12 Queen");
-  await page.getByRole("option", { name: data.ADDRESS_FULL }).click();
+  // Typed before hydration, the input's handler never sees it and no
+  // suggestion ever comes (CI's flake), so retype until one is offered.
+  const option = page.getByRole("option", { name: data.ADDRESS_FULL });
+  await expect(async () => {
+    await page.locator("#address").fill("");
+    await page.locator("#address").fill("12 Queen");
+    await expect(option).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+  await option.click();
 
   // The lookup fills these in; waiting on one of them is waiting for the
   // address to have been resolved, not merely offered.
@@ -56,8 +63,13 @@ export async function fillBillingAddress(page: Page) {
  * inside it, and that button stays disabled until the policies have actually
  * been scrolled through.
  */
-export async function acceptTerms(page: Page) {
+export async function acceptTerms(
+  page: Page,
+  // A purchase agrees to the sale terms, a rental to the rental ones.
+  terms = "Dress for Less Terms & Conditions",
+) {
   await page.locator("#terms-and-conditions").click();
+  await expect(page.getByRole("heading", { name: terms, exact: true })).toBeVisible();
 
   const agree = page.getByRole("button", { name: "I have read and agree" });
   await expect(agree).toBeDisabled();

@@ -2,9 +2,19 @@ import { Dayjs } from "dayjs";
 import { auckland } from "./timezone";
 import { calculateWindowForEvent } from "./bookingWindow";
 import { DeliveryType } from "../../common/enums/DeliveryType";
+import { OrderKind } from "../../common/enums/OrderKind";
 
 export const SHIPPING_FEE = 15;
+// Purchases post free, rural included: the sale terms promise it, no exceptions.
+export const SALE_SHIPPING_FEE = 0;
 export const RURAL_SURCHARGE = 5;
+
+// Required, not defaulted, so a call site that forgets a sale is a type error.
+export const baseShippingFee = (kind: OrderKind): number =>
+  kind === OrderKind.Sale ? SALE_SHIPPING_FEE : SHIPPING_FEE;
+
+export const ruralSurchargeFor = (kind: OrderKind): number =>
+  kind === OrderKind.Sale ? 0 : RURAL_SURCHARGE;
 
 export function hasDeliveryItem(
   items: { deliveryType: DeliveryType | string }[],
@@ -19,9 +29,10 @@ export function hasDeliveryItem(
 export function calculateShippingFee(
   hasDelivery: boolean,
   isRuralDelivery: boolean,
+  kind: OrderKind,
 ): number {
   if (!hasDelivery) return 0;
-  return SHIPPING_FEE + (isRuralDelivery ? RURAL_SURCHARGE : 0);
+  return baseShippingFee(kind) + (isRuralDelivery ? ruralSurchargeFor(kind) : 0);
 }
 
 // An admin-set cut-off for event dates startDate..endDate (inclusive; endDate

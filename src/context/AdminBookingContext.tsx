@@ -5,6 +5,7 @@ import { Booking, UserType } from "../../common/types";
 import { getAllBookings, getDressBookingStatuses } from "@/api/admin";
 import { BookingStatus } from "../../common/enums/BookingStatus";
 import { bucketBookings } from "../../lib/utils/bookingBuckets";
+import { isSaleRow } from "../../lib/dresses/listingType";
 
 export type ActiveDressBooking = {
   dressId: string;
@@ -13,6 +14,10 @@ export type ActiveDressBooking = {
 };
 
 interface AdminBookingCtx {
+  // Purchases. Kept out of every rental list below — they have no event or
+  // return date, so the day buckets, "To pack today" and the calendar would
+  // all misread them (a sale "returns" in 9999).
+  sales: Booking[];
   bookings: Booking[];
   thisWeekBookings: Booking[];
   pastBookings: Booking[];
@@ -30,6 +35,7 @@ const adminBookingContext = React.createContext<AdminBookingCtx>(
 
 const AdminBookingContextProvider = ({ children }: React.PropsWithChildren) => {
   const [bookings, setBookings] = React.useState<Booking[]>([]);
+  const [sales, setSales] = React.useState<Booking[]>([]);
   const [thisWeekBookings, setThisWeekBookings] = React.useState<Booking[]>([]);
   const [pastBookings, setPastBookings] = React.useState<Booking[]>([]);
   const [isLoading, setIsLoading] = React.useState<boolean>(false);
@@ -60,16 +66,23 @@ const AdminBookingContextProvider = ({ children }: React.PropsWithChildren) => {
 
   const getBookings = async () => {
     setIsLoading(true);
-    await getAllBookings().then((data) => {
+    try {
+      const data = await getAllBookings();
+      const all = data.data as unknown as Booking[];
+      setSales(all.filter(isSaleRow));
       const { thisWeek, upcoming, past } = bucketBookings(
-        data.data as unknown as Booking[],
+        all.filter((booking) => !isSaleRow(booking)),
       );
 
       setPastBookings(past);
       setThisWeekBookings(thisWeek);
       setBookings(upcoming);
-    });
-    setIsLoading(false);
+    } catch (err) {
+      // Keep what's on screen rather than spinning for ever.
+      console.error("Failed to load bookings", err);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   // The dress-status cache is keyed by dressId/size, not bookingId, so a
@@ -132,6 +145,7 @@ const AdminBookingContextProvider = ({ children }: React.PropsWithChildren) => {
   return (
     <adminBookingContext.Provider
       value={{
+        sales,
         bookings,
         thisWeekBookings,
         pastBookings,

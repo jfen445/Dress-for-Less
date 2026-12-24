@@ -159,8 +159,10 @@ export const dressQueryKey = (query: DressQuery) =>
     query.pageSize,
   ].join("|");
 
-export const orderClauseFor = (sort: DressSort) =>
-  `${SORT_ORDERS[sort]}, _id asc`;
+// On /sale the price a customer sees is salePrice, so that's what price
+// sorts order by. The field name comes from this fixed choice, never input.
+export const orderClauseFor = (sort: DressSort, forSale = false) =>
+  `${forSale ? SORT_ORDERS[sort].replace(/^price /, "salePrice ") : SORT_ORDERS[sort]}, _id asc`;
 
 /**
  * The GROQ predicate for a query's filters, plus the params it binds.
@@ -172,7 +174,12 @@ export const orderClauseFor = (sort: DressSort) =>
  * Within a group the options are OR'd, across groups AND'd, which is what the
  * old in-memory filter did.
  */
-export function buildDressFilterClause(query: DressQuery): {
+// On /sale a size filter means "for sale in this size" (Studio's For sale
+// quantity), not "a copy owned": a dress can own an M it isn't selling.
+export function buildDressFilterClause(
+  query: DressQuery,
+  forSale = false,
+): {
   clause: string;
   params: Record<string, string[]>;
 } {
@@ -191,7 +198,11 @@ export function buildDressFilterClause(query: DressQuery): {
 
   if (query.sizes.length > 0) {
     const sizeClause = SIZE_VALUES.filter((size) => query.sizes.includes(size))
-      .map((size) => `${size.toLowerCase()} >= 1`)
+      .map((size) =>
+        forSale
+          ? `saleQuantity.${size.toLowerCase()} > 0`
+          : `${size.toLowerCase()} >= 1`,
+      )
       .join(" || ");
     clauses.push(`(${sizeClause})`);
   }

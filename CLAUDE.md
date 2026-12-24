@@ -277,6 +277,10 @@ took the customer's money and gave them no booking.
   `outranksReservation` (`lib/utils/checkBookingAvailability.ts`) says take precedence —
   a total ordering, so exactly one side of a race backs out rather than both. Undoing is
   free because nothing has been charged.
+- **The intent must be the caller's own, and for this kind of order** (`metadata.email`
+  and `metadata.kind`, as stamped by `pages/api/payment/intent.ts`), checked before any
+  side effect — as the try-on reserve does. Otherwise a leaked `pi_` id let one customer
+  write their order over another's intent.
 - **The server sets the Stripe amount**, pinning the PaymentIntent to its own computed
   total and refusing to raise it above the quoted figure.
 - **Order numbers are allocated at confirmation**, so abandoned checkouts don't burn them.
@@ -311,6 +315,59 @@ reserve paths reconcile lapsed holds on demand when one blocks them, so a schedu
 outage delays cleanup rather than quietly taking dates out of sale. That on-demand path
 is the load-bearing one — a slot only needs freeing at the moment somebody wants it,
 which is exactly when the reserve looks.
+
+### Dress sales
+
+A dress can also be bought. Sanity's `listingType` (`rent` / `rentSell` / `sell`; unset
+means `rent`) and `salePrice` decide where it appears: `/dresses` lists everything but
+`sell`, `/sale` lists `rentSell` and `sell` with a sale price, and the product page
+offers a Rent | Buy switch (`?mode=buy` opens on Buy). The rules live in
+`lib/dresses/listingType.ts`.
+
+**A sale is a `Booking` row with `kind: "sale"`** (a missing `kind` means rental, so no
+migration), whose one item blocks from the sale date to `SALE_BLOCKED_UNTIL`
+(`9999-12-31`). That one choice is what stops a sold copy being rented: the rental
+overlap count already subtracts it on every future date. It also means purchases ride
+the whole reserve-then-charge machinery unchanged — holds, `outranksReservation`, the
+sweep, `reconcileReservation`, the webhook (`PaymentKind.Sale` routes to the same
+`confirmReservation`) and order numbers.
+
+- **A size is buyable only if a copy is free on every date from today on**
+  (`lib/utils/saleAvailability.ts`): peak concurrent overlap, not a row count, since
+  back-to-back rentals of one copy hold one copy. Shared by the product page
+  (`useBuyableSizes`), the reserve (`findSaleBlockers`) and the admin's offline sale.
+  It is one function on purpose: the rule may be relaxed later.
+- **…and only while its "For sale" quantity lasts.** `saleQuantity` (Studio, per size)
+  is how many of a size may *ever* be sold; blank or 0 means not for sale. Sales
+  count it down: every `kind: "sale"` row counts, unpaid holds too, so two buyers
+  can't both take the last one, and the post-write recheck settles that race like
+  the stock one. Rows tell sales apart by `kind`, which the availability DAO must
+  project. The route fakes copy that projection by hand, so
+  `tests/unit/lib/db/bookingAvailabilityProjection.test.ts` checks the real one
+  carries every field the fake returns. The admin's offline sale (`ignoreListing`) may go past the
+  quantity; it still counts.
+- **Checkouts are rentals or purchases, never both.** One cart, two groups
+  (`lib/cart/cartLine.ts`); the reserve refuses mixed, coupons, non-Delivery and
+  duplicate lines for a purchase, and skips gate 1 (there is no event date).
+- **Sales stay out of everything date-shaped.** `AdminBookingContext` splits them into
+  `sales` before bucketing, `getBookingsByDateRange` (the reminder cron) and
+  `getCurrentlyActiveBookingsByDress` (the Dresses tab's "rented") exclude them. A new
+  date-driven view over bookings must do the same, or a sale shows up as a rental that
+  never comes back.
+- **Admin** (`/admin` → Sales, `pages/api/admin/sales.ts`): record an offline sale
+  (`ADMIN_MANUAL`, paid, may sell a dress not listed for sale), mark shipped / tracking,
+  create labels, and cancel. Cancelling deletes the row and returns the copy to rental
+  stock; **it never refunds** — the dialog says to refund in Stripe by hand. An unpaid
+  hold cannot be cancelled here; only `reconcileReservation` may destroy one. The
+  rental edit/delete paths (`PATCH`/`DELETE /api/booking`) refuse sale rows outright:
+  a rental edit would give a sale a real return date and quietly restock the copy.
+  An offline sale re-checks after saving and backs out if a customer reserve slipped in
+  (or if the re-check itself fails), and only then takes its order number.
+- **Sizes are normalised to `SIZE_VALUES` at both reserves.** Rows are matched by exact
+  size, so an unchecked "m" passed every availability check and then blocked nothing.
+- **Nothing writes to Sanity.** A dress with every copy sold stays listed (its sizes
+  greyed out) until an admin retires it in Studio; the Sales tab lists those dresses,
+  and separately those whose sale quantity has sold with copies left to rent.
 
 ### Try-on bookings
 
@@ -354,7 +411,7 @@ return page and hasn't been built.
 
 ### Rural delivery detection
 
-The shipping address field on checkout (`AddressForm`) is an NZ Post-backed autocomplete (`AddressAutocomplete`, Headless UI `Combobox`): typing calls `pages/api/address/search.ts`, selecting a suggestion calls `pages/api/address/[addressId].ts` — both proxy `lib/nzpost/client.ts` (OAuth2 client_credentials against NZ Post's ParcelAddress API) so the credentials never reach the browser. A selected address's `isRuralDelivery`/`dpid` land in `ProductContext.validatedAddress` (not `CheckoutForm` local state, since sibling `OrderSummary` needs it too for the live total). Hand-editing the address text after selecting a suggestion clears `validatedAddress`, requiring re-selection. When rural, a $5 surcharge (`RURAL_SURCHARGE` in `lib/utils/deliveryRules.ts`, alongside `calculateShippingFee`) is added to the displayed total and the client-computed Stripe amount, matching how the base `SHIPPING_FEE` already flows through. `pages/api/booking.ts` independently re-confirms rural status server-side via `resolveRuralDeliveryStatus` (by DPID) before computing the persisted `totalPrice`, rather than trusting the client-supplied flag — falling back to it only if NZ Post is unreachable at that moment.
+The shipping address field on checkout (`AddressForm`) is an NZ Post-backed autocomplete (`AddressAutocomplete`, Headless UI `Combobox`): typing calls `pages/api/address/search.ts`, selecting a suggestion calls `pages/api/address/[addressId].ts` — both proxy `lib/nzpost/client.ts` (OAuth2 client_credentials against NZ Post's ParcelAddress API) so the credentials never reach the browser. A selected address's `isRuralDelivery`/`dpid` land in `ProductContext.validatedAddress` (not `CheckoutForm` local state, since sibling `OrderSummary` needs it too for the live total). Hand-editing the address text after selecting a suggestion clears `validatedAddress`, requiring re-selection. When rural, a $5 surcharge (`RURAL_SURCHARGE` in `lib/utils/deliveryRules.ts`, alongside `calculateShippingFee`) is added to the displayed total and the client-computed Stripe amount, matching how the base fee already flows through. The base fee depends on the order: `SHIPPING_FEE` for rentals, `SALE_SHIPPING_FEE` (free) for purchases, which also waive the rural surcharge (`ruralSurchargeFor`): the sale terms promise free postage with no exceptions. `calculateShippingFee` takes the order kind as a required argument so no caller can forget it. `pages/api/booking.ts` independently re-confirms rural status server-side via `resolveRuralDeliveryStatus` (by DPID) before computing the persisted `totalPrice`, rather than trusting the client-supplied flag — falling back to it only if NZ Post is unreachable at that moment.
 
 ### Booking availability
 
@@ -368,7 +425,7 @@ Two independent gates must both pass for a date to be bookable:
 
 Both gates are enforced client-side *and* re-checked by the reserve, because a browser-only gate is not a gate: gate 1 used to live only in the Calendar and (for Delivery items alone) the checkout form, so a Pickup item past its cutoff — or any item on a tab left open past 8pm — reserved and charged normally. `POST /api/booking` now applies gate 1 to every item against one instant, before the price lookup and before anything with a side effect, returning a 409 distinct from the "already booked" one. Admin paths (PATCH, `pages/api/admin/bookings.ts`) deliberately skip it, matching the Calendar's `disableForAdmin`.
 
-Client (`src/components/ProductPage/Calendar/index.tsx`) and server (`lib/utils/checkBookingAvailability.ts`, used by `pages/api/booking.ts`) share the same functions, so they can't drift apart. The lapsed-hold filter lives in the DAO for the same reason — the Calendar reads availability through `GET /api/booking`, so filtering at a call site would let the two views disagree. `scripts/migrate-booking-windows.js` backfills `blockedFrom`/`blockedUntil` for bookings created before this scheme existed.
+Client (`src/components/ProductPage/Calendar/index.tsx`) and server (`lib/utils/checkBookingAvailability.ts`, used by `pages/api/booking.ts`) share the same functions, so they can't drift apart. Both read the same rows from the same DAO (the Calendar through `GET /api/booking`), so any filtering belongs there, not at a call site. There is deliberately no lapsed-hold filter: a hold blocks until it is reconciled (see *Checkout flow*), so a customer's own declined hold also greys out their date or size until the sweep or a reserve reconciles it. `scripts/migrate-booking-windows.js` backfills `blockedFrom`/`blockedUntil` for bookings created before this scheme existed.
 
 ### Admin
 

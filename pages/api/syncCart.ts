@@ -5,6 +5,7 @@ import { addToCart, getCartItem } from "../../lib/db/cart-dao";
 import { getServerSession } from "next-auth/next";
 import { authOptions } from "./auth/[...nextauth]";
 import { findUser } from "../../lib/db/user-dao";
+import { cartLineError } from "../../lib/cart/cartLine";
 
 export default async function handler(
   req: NextApiRequest,
@@ -26,15 +27,9 @@ export default async function handler(
       });
     }
 
-    const invalidCartItem = cart.some((item) => {
-      return (
-        !item.dressId ||
-        !item.userId ||
-        !item.dateBooked ||
-        !item.size ||
-        !item.deliveryType
-      );
-    });
+    const invalidCartItem = cart.some(
+      (item) => !item.userId || cartLineError(item) !== null,
+    );
 
     if (invalidCartItem) {
       return res.status(404).json({
@@ -55,12 +50,7 @@ export default async function handler(
     await Promise.all(
       cart.map(async (item) => {
         if (item.userId == null) return;
-        const cartItem = await getCartItem(
-          item.userId,
-          item.dressId,
-          item.size,
-          item.dateBooked
-        );
+        const cartItem = await getCartItem(item);
         if (!cartItem) await addToCart(item);
       })
     );

@@ -1,7 +1,9 @@
+import { OrderKind } from "../../../../common/enums/OrderKind";
 import { describe, expect, it } from "vitest";
 import {
   RURAL_SURCHARGE,
   SHIPPING_FEE,
+  SALE_SHIPPING_FEE,
   calculateShippingFee,
   hasDeliveryItem,
   isBookingAllowedForDate,
@@ -44,17 +46,24 @@ describe("hasDeliveryItem", () => {
 
 describe("calculateShippingFee", () => {
   it("charges nothing when nothing is being delivered, rural or not", () => {
-    expect(calculateShippingFee(false, false)).toBe(0);
-    expect(calculateShippingFee(false, true)).toBe(0);
+    expect(calculateShippingFee(false, false, OrderKind.Rental)).toBe(0);
+    expect(calculateShippingFee(false, true, OrderKind.Sale)).toBe(0);
   });
 
   it("adds the rural surcharge on top of the base fee", () => {
-    expect(calculateShippingFee(true, false)).toBe(SHIPPING_FEE);
-    expect(calculateShippingFee(true, true)).toBe(SHIPPING_FEE + RURAL_SURCHARGE);
+    expect(calculateShippingFee(true, false, OrderKind.Rental)).toBe(SHIPPING_FEE);
+    expect(calculateShippingFee(true, true, OrderKind.Rental)).toBe(SHIPPING_FEE + RURAL_SURCHARGE);
+  });
+
+  // A purchase posts free, rural included.
+  it("charges a purchase nothing for postage, rural or not", () => {
+    expect(calculateShippingFee(true, false, OrderKind.Sale)).toBe(0);
+    expect(calculateShippingFee(true, true, OrderKind.Sale)).toBe(0);
   });
 
   it("holds the published figures", () => {
     expect(SHIPPING_FEE).toBe(15);
+    expect(SALE_SHIPPING_FEE).toBe(0);
     expect(RURAL_SURCHARGE).toBe(5);
   });
 });

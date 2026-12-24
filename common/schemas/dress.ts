@@ -37,18 +37,97 @@ const dress = {
       validation: (rule) => rule.required(),
     }),
     defineField({
+      name: "listingType",
+      title: "Listing",
+      type: "string",
+      description: "Whether customers can rent this dress, buy it, or both",
+      initialValue: "rent",
+      options: {
+        list: [
+          { title: "Rent", value: "rent" },
+          { title: "Rent & Sell", value: "rentSell" },
+          { title: "Sell only", value: "sell" },
+        ],
+        layout: "radio",
+        direction: "horizontal",
+      },
+    }),
+    defineField({
       name: "price",
       title: "Price",
       type: "number",
-      description: "Price for the dress",
-      validation: (rule) => rule.required(),
+      description: "Rental price for the dress",
+      hidden: ({ document }) => document?.listingType === "sell",
+      validation: (rule) =>
+        rule.custom((value, context) =>
+          context.document?.listingType === "sell" || typeof value === "number"
+            ? true
+            : "Required unless the dress is Sell only",
+        ),
+    }),
+    defineField({
+      name: "salePrice",
+      title: "Sale price",
+      type: "number",
+      description: "Price to buy one copy outright, any size",
+      hidden: ({ document }) =>
+        document?.listingType !== "rentSell" &&
+        document?.listingType !== "sell",
+      validation: (rule) =>
+        rule.custom((value, context) => {
+          const listing = context.document?.listingType;
+          if (listing !== "rentSell" && listing !== "sell") return true;
+          return typeof value === "number" && value > 0
+            ? true
+            : "Required when the dress is for sale";
+        }),
+    }),
+    defineField({
+      name: "saleQuantity",
+      title: "For sale",
+      type: "object",
+      description:
+        "Total of each size you're willing to sell, including any already sold. Blank or 0 means that size isn't for sale. The site subtracts sales itself; this number doesn't change.",
+      hidden: ({ document }) =>
+        document?.listingType !== "rentSell" &&
+        document?.listingType !== "sell",
+      options: { columns: 5 },
+      fields: (["xs", "s", "m", "l", "xl"] as const).map((key) => ({
+        name: key,
+        title: key.toUpperCase(),
+        type: "number",
+        validation: (rule: any) =>
+          rule
+            .integer()
+            .min(0)
+            .custom((value: unknown, context: any) => {
+              // Hidden once the dress is back to Rent: an error there would
+              // block publishing on a field the editor can't see.
+              const listing = context.document?.listingType;
+              if (listing !== "rentSell" && listing !== "sell") return true;
+              const owned = Number(context.document?.[key] ?? 0);
+              return typeof value === "number" && value > owned
+                ? `Only ${owned} owned`
+                : true;
+            }),
+      })),
+      validation: (rule) =>
+        rule.custom((value: Record<string, unknown> | undefined, context) => {
+          const listing = context.document?.listingType;
+          if (listing !== "rentSell" && listing !== "sell") return true;
+          return Object.values(value ?? {}).some(
+            (count) => typeof count === "number" && count > 0,
+          )
+            ? true
+            : "Set at least one size for sale";
+        }),
     }),
     defineField({
       name: "rrp",
       title: "RRP",
       type: "number",
-      description: "Retail price for the dress",
-      validation: (rule) => rule.required(),
+      description: "Retail price for the dress (optional; hidden on the site when blank)",
+      validation: (rule) => rule.positive(),
     }),
     defineField({
       name: "brand",
