@@ -49,7 +49,7 @@ const navigation: Navigation = {
     },
     {
       id: "sale",
-      name: "Buy a Dress",
+      name: "Buy to Keep",
       href: "/sale",
       featured: [],
       sections: [],
