@@ -15,8 +15,8 @@ import {
 // the browser's /api/sanity/dress stub is told the same below.
 const SALE_ID = "sale-dress-1";
 const SALE_PRICE = 240;
-// One-way postage: half the rental fee.
-const SHIPPING = 7.5;
+// Purchases post free.
+const SHIPPING = 0;
 const productPage = `/dresses/products/${SALE_ID}`;
 
 const sellable = (over: Record<string, unknown> = {}) =>
@@ -75,7 +75,7 @@ test("buying offers no calendar; renting still does", async ({ page }) => {
   await page.goto(`${productPage}?mode=buy`);
   await expect(page.getByRole("button", { name: "Pick Up (Auckland)" })).toHaveCount(0);
 
-  await expect(page.getByText("Posted anywhere in New Zealand for $7.50 (+$5.00 rural delivery).")).toBeVisible();
+  await expect(page.getByText("Free postage anywhere in New Zealand, rural addresses included.")).toBeVisible();
 
   await page.getByRole("button", { name: "Rent $150" }).click();
   await expect(page.getByRole("button", { name: "Pick Up (Auckland)" })).toBeVisible();
@@ -114,14 +114,19 @@ test("a purchase checks out on its own, without coupons, at the sale price", asy
 
   await expect(page.getByRole("heading", { name: "Coupons" })).toHaveCount(0);
   await expect(summaryLine(page, "Subtotal")).toHaveText(`$${SALE_PRICE}.00`);
+  await expect(summaryLine(page, "Shipping")).toHaveText("Free");
   await expect(summaryLine(page, "Total")).toHaveText(`$${(SALE_PRICE + SHIPPING).toFixed(2)}`);
 
-  await selectDeliveryAddress(page, api);
-  await acceptTerms(page);
+  // Rural, and still free: no notice, no surcharge line, nothing added.
+  await selectDeliveryAddress(page, api, { isRuralDelivery: true });
+  await expect(page.getByText(/surcharge/i)).toHaveCount(0);
+  await expect(summaryLine(page, "Total")).toHaveText(`$${SALE_PRICE}.00`);
+  await expect(page.getByRole("link", { name: "Dress for Less sale terms and conditions" })).toHaveAttribute("href", /\/policies\/sale$/);
+  await acceptTerms(page, "Dress for Less Sale Terms & Conditions");
   await page.getByRole("button", { name: "Continue to payment" }).click();
   await expect(page.getByRole("heading", { name: "Payment details" })).toBeVisible();
 
-  expect(requestedAmount(api)).toBe((SALE_PRICE + SHIPPING) * 100);
+  expect(requestedAmount(api)).toBe(SALE_PRICE * 100);
   const [intent] = api.called("POST", "/api/payment/intent");
   expect(intent.url.searchParams.get("kind")).toBe("sale");
 });
@@ -333,9 +338,8 @@ test("switching to Buy and back starts the rental date over", async ({ page }) =
   await expect(page.getByRole("button", { name: "Add to cart" })).toBeDisabled();
 });
 
-// The receipt shows what was charged, in cents: a sale's postage is $7.50, and
-// a rural address adds $5 the summary used to leave out of the total.
-test("the receipt shows the rural surcharge and the total charged, in cents", async ({ page, api }) => {
+// The receipt shows what was charged, in cents. A sale posts free, rural too.
+test("a rural purchase's receipt shows free postage and no surcharge, in cents", async ({ page, api }) => {
   signedIn(api);
   api.setPrefix("GET /api/sanity/dress/", sellable());
   api.set("GET /api/cart", []);
@@ -346,7 +350,7 @@ test("the receipt shows the rural surcharge and the total charged, in cents", as
       kind: "sale",
       orderNumber: "DFL-4002",
       paymentSuccess: true,
-      totalPrice: SALE_PRICE + SHIPPING + 5,
+      totalPrice: SALE_PRICE,
       billingAddress: { ...address, country: "New Zealand" },
       items: [{ dressId: SALE_ID, size: "M", price: SALE_PRICE, dateBooked: data.dayOffset(0), deliveryType: "Delivery", address }],
     },
@@ -355,7 +359,7 @@ test("the receipt shows the rural surcharge and the total charged, in cents", as
   await page.goto("/order-success?paymentIntent=pi_receipt_2");
 
   const line = (label: string) => page.locator("dt", { hasText: new RegExp(`^${label}$`) }).locator("+ dd");
-  await expect(line("Shipping")).toHaveText("$7.50");
-  await expect(line("Rural delivery")).toHaveText("$5.00");
-  await expect(line("Total")).toHaveText("$252.50");
+  await expect(line("Shipping")).toHaveText("Free");
+  await expect(page.locator("dt", { hasText: /^Rural delivery$/ })).toHaveCount(0);
+  await expect(line("Total")).toHaveText("$240.00");
 });

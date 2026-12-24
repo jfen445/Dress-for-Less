@@ -12,7 +12,7 @@ import { useCartContext } from "@/context/CartContext";
 import {
   baseShippingFee,
   hasDeliveryItem,
-  RURAL_SURCHARGE,
+  ruralSurchargeFor,
 } from "../../lib/utils/deliveryRules";
 import { OrderKind } from "../../common/enums/OrderKind";
 import { sizedImageUrl } from "../../sanity/lib/image";
@@ -49,7 +49,7 @@ const OrderSuccess = ({
     booking &&
     hasDeliveryItem(booking.items) &&
     booking.items.some((item) => item.address?.isRuralDelivery)
-      ? RURAL_SURCHARGE
+      ? ruralSurchargeFor(isSaleRow(booking) ? OrderKind.Sale : OrderKind.Rental)
       : 0;
 
   // What was charged, as the reserve worked it out and pinned on the intent.
@@ -330,7 +330,9 @@ const OrderSuccess = ({
                   </div>
                   <div className="flex justify-between">
                     <dt className="font-medium text-gray-900">Shipping</dt>
-                    <dd className="text-gray-700">{money(deliveryCost)}</dd>
+                    <dd className="text-gray-700">
+                      {booking && isSaleRow(booking) && deliveryCost === 0 ? "Free" : money(deliveryCost)}
+                    </dd>
                   </div>
                   {ruralSurcharge > 0 && (
                     <div className="flex justify-between">

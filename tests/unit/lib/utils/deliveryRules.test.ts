@@ -55,16 +55,15 @@ describe("calculateShippingFee", () => {
     expect(calculateShippingFee(true, true, OrderKind.Rental)).toBe(SHIPPING_FEE + RURAL_SURCHARGE);
   });
 
-  // A purchase is posted one way only, so its base fee is half; the rural
-  // surcharge is unchanged.
-  it("charges a purchase the one-way fee", () => {
-    expect(calculateShippingFee(true, false, OrderKind.Sale)).toBe(SALE_SHIPPING_FEE);
-    expect(calculateShippingFee(true, true, OrderKind.Sale)).toBe(SALE_SHIPPING_FEE + RURAL_SURCHARGE);
+  // A purchase posts free, rural included.
+  it("charges a purchase nothing for postage, rural or not", () => {
+    expect(calculateShippingFee(true, false, OrderKind.Sale)).toBe(0);
+    expect(calculateShippingFee(true, true, OrderKind.Sale)).toBe(0);
   });
 
   it("holds the published figures", () => {
     expect(SHIPPING_FEE).toBe(15);
-    expect(SALE_SHIPPING_FEE).toBe(7.5);
+    expect(SALE_SHIPPING_FEE).toBe(0);
     expect(RURAL_SURCHARGE).toBe(5);
   });
 });

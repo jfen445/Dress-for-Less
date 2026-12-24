@@ -20,6 +20,8 @@ export type NavigationCategory = {
     imageAlt: string;
   }[];
   sections: NavigationSection[][];
+  // A short dropdown of pages, in place of the full-width sections panel.
+  links?: NavigationItem[];
 };
 
 export type Navigation = {

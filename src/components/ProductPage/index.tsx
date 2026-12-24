@@ -28,7 +28,6 @@ import { isRentable, isSellable, saleQuotas } from "../../../lib/dresses/listing
 import { cartLineKey } from "../../../lib/cart/cartLine";
 import { OrderKind } from "../../../common/enums/OrderKind";
 import useBuyableSizes from "@/hooks/useBuyableSizes";
-import { RURAL_SURCHARGE, SALE_SHIPPING_FEE } from "../../../lib/utils/deliveryRules";
 
 type Mode = "rent" | "buy";
 
@@ -568,8 +567,8 @@ const Product = ({ dress }: ProductProps) => {
                   </p>
                 )}
                 <p className="mt-4 text-xs text-gray-500">
-                  Yours to keep. Posted anywhere in New Zealand for $
-                  {SALE_SHIPPING_FEE.toFixed(2)} (+${RURAL_SURCHARGE.toFixed(2)} rural delivery).
+                  Yours to keep. Free postage anywhere in New Zealand, rural
+                  addresses included.
                 </p>
               </div>
             ) : (

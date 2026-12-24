@@ -573,8 +573,8 @@ describe("rural delivery", () => {
 
 describe("purchases", () => {
   const SALE_PRICE = 200;
-  // One-way postage: half the rental fee.
-  const SALE_SHIPPING = 7.5;
+  // Purchases post free.
+  const SALE_SHIPPING = 0;
   const SALE_TOTAL_CENTS = (SALE_PRICE + SALE_SHIPPING) * 100;
   // Mon 1 June 2026 in Auckland: the day the sale's window opens.
   const TODAY = "2026-06-01";
@@ -637,6 +637,15 @@ describe("purchases", () => {
     const row = bookingFor(PAYMENT_INTENT)!;
     expect(row.items[0].price).toBe(SALE_PRICE);
     expect(row.totalPrice).toBe(SALE_PRICE + SALE_SHIPPING);
+  });
+
+  // Quoted at the sale price alone, so a $5 surcharge would be refused as a raise.
+  it("waives the rural surcharge on a purchase", async () => {
+    resolveRuralDeliveryStatus.mockResolvedValueOnce({ isRural: true, verified: true });
+
+    expect((await buy()).status).toBe(200);
+    expect(resolveRuralDeliveryStatus).toHaveBeenCalled();
+    expect(bookingFor(PAYMENT_INTENT)!.totalPrice).toBe(SALE_PRICE);
   });
 
   it("refuses coupons before taking a slot or writing anything", async () => {

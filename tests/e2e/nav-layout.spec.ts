@@ -12,7 +12,8 @@ test("the desktop nav fits at 1024px with the holiday link and search open", asy
   const search = page.getByPlaceholder("Search dresses...");
   await expect(search).toBeVisible();
   // Let the width transition finish before measuring.
-  await expect.poll(async () => (await search.boundingBox())?.width ?? 0).toBeGreaterThan(100);
+  // Open below xl is w-32 (128px).
+  await expect.poll(async () => (await search.boundingBox())?.width ?? 0).toBeGreaterThan(120);
   await page.waitForTimeout(400);
 
   const holiday = await page.getByRole("link", { name: "Holiday" }).first().boundingBox();

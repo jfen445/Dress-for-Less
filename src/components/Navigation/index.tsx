@@ -75,6 +75,10 @@ const navigation: Navigation = {
       href: "/policies",
       featured: [],
       sections: [],
+      links: [
+        { name: "Rental T&Cs", href: "/policies" },
+        { name: "Sale T&Cs", href: "/policies/sale" },
+      ],
     },
     {
       id: "about",
@@ -165,7 +169,7 @@ const NavigationBar = () => {
                   way instead, or open search covers the last links at 1024px.
                   There is no web font: sized for Linux's wider fallback, not
                   just Segoe UI (nav-layout.spec.ts runs on both). */}
-              <div className="flex h-full space-x-4 xl:space-x-8">
+              <div className="flex h-full space-x-3 xl:space-x-8">
                 <Link href="/" className="flex flex-shrink-0 items-center">
                   <img
                     className="h-4 w-auto"
@@ -178,11 +182,18 @@ const NavigationBar = () => {
                     (category) => holidayEnabled || category.id !== "holiday",
                   )
                   .map((category) => {
-                    const isCurrentPath = pathname === category.href;
+                    const links = category.links ?? [];
+                    const isCurrentPath =
+                      pathname === category.href ||
+                      links.some((link) => link.href === pathname);
+                    const hasMenu = category.sections.length > 0 || links.length > 0;
 
                     return (
-                      <Popover key={category.name} className="flex shrink-0">
-                        {({ open }) => {
+                      <Popover
+                        key={category.name}
+                        className={classNames("flex shrink-0", links.length > 0 ? "relative" : "")}
+                      >
+                        {({ open, close }) => {
                           const isSelected = isCurrentPath;
 
                           return (
@@ -196,7 +207,7 @@ const NavigationBar = () => {
                                     "relative z-10 flex items-center justify-center whitespace-nowrap text-sm font-medium transition-colors duration-200 ease-out",
                                   )}
                                 >
-                                  {category.sections.length > 0 ? (
+                                  {hasMenu ? (
                                     <>
                                       <span
                                         className={classNames(
@@ -213,7 +224,7 @@ const NavigationBar = () => {
                                           open
                                             ? "transform rotate-180 text-secondary-pink"
                                             : "text-gray-400",
-                                          "ml-1.5 mt-1 h-4 w-4 transition-transform duration-200",
+                                          "ml-1 xl:ml-1.5 mt-1 h-4 w-4 transition-transform duration-200",
                                         )}
                                         aria-hidden="true"
                                       />
@@ -233,6 +244,37 @@ const NavigationBar = () => {
                                   )}
                                 </Popover.Button>
                               </div>
+
+                              {links.length > 0 && (
+                                <Transition
+                                  as={Fragment}
+                                  enter="transition ease-out duration-150"
+                                  enterFrom="opacity-0 translate-y-1"
+                                  enterTo="opacity-100 translate-y-0"
+                                  leave="transition ease-in duration-100"
+                                  leaveFrom="opacity-100"
+                                  leaveTo="opacity-0"
+                                >
+                                  <Popover.Panel className="absolute left-0 top-full z-20 w-44 rounded-md bg-white py-1 shadow-lg ring-1 ring-black/5">
+                                    {links.map((link) => (
+                                      <Link
+                                        key={link.href}
+                                        href={link.href}
+                                        onClick={() => close()}
+                                        aria-current={pathname === link.href ? "page" : undefined}
+                                        className={classNames(
+                                          pathname === link.href
+                                            ? "text-secondary-pink"
+                                            : "text-gray-700 hover:bg-gray-50 hover:text-gray-900",
+                                          "block px-4 py-2 text-sm",
+                                        )}
+                                      >
+                                        {link.name}
+                                      </Link>
+                                    ))}
+                                  </Popover.Panel>
+                                </Transition>
+                              )}
 
                               {category.sections.length > 0 && (
                                 <Transition

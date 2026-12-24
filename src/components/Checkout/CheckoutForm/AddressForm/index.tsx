@@ -4,7 +4,8 @@ import { ProductContext } from "../..";
 import AddressAutocomplete from "./AddressAutocomplete";
 import { AddressSuggestion, getAddressDetail } from "@/api/address";
 
-const AddressForm = () => {
+// A purchase posts free, rural included, so it has no surcharge to warn of.
+const AddressForm = ({ isPurchase = false }: { isPurchase?: boolean }) => {
   const { setValidatedAddress } = React.useContext(ProductContext);
 
   const [addressText, setAddressText] = React.useState("");
@@ -103,7 +104,7 @@ const AddressForm = () => {
             onSelect={handleSelectSuggestion}
           />
         </div>
-        {isRuralDelivery && (
+        {isRuralDelivery && !isPurchase && (
           <p className="mt-1 text-xs font-medium text-amber-700">
             Rural delivery — $5 surcharge applies.
           </p>

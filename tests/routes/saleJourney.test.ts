@@ -31,7 +31,7 @@ const { confirmReservation } = await import("../../pages/api/payment/paymentConf
 const BUYER = "buyer@example.com";
 const OTHER = "other@example.com";
 const SALE_PRICE = 200;
-const SALE_TOTAL_CENTS = (SALE_PRICE + 7.5) * 100;
+const SALE_TOTAL_CENTS = SALE_PRICE * 100; // postage is free
 let dressId: string;
 
 const address = { address: "1 Queen St", nzPostDpid: "dpid-1" };

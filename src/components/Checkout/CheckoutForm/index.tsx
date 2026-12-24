@@ -457,7 +457,7 @@ const CheckoutForm = () => {
                       Shipping address
                     </h2>
 
-                    <AddressForm />
+                    <AddressForm isPurchase={isPurchase} />
 
                     {addressError && (
                       <div className="mt-2 text-sm text-red-600">
@@ -530,13 +530,15 @@ const CheckoutForm = () => {
                       >
                         I agree to the{" "}
                         <a
-                          href={`${process.env.NEXT_PUBLIC_SERVER_URL}/policies`}
+                          href={`${process.env.NEXT_PUBLIC_SERVER_URL}/policies${isPurchase ? "/sale" : ""}`}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="text-indigo-600 underline"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          Dress for Less terms and conditions
+                          {isPurchase
+                            ? "Dress for Less sale terms and conditions"
+                            : "Dress for Less terms and conditions"}
                         </a>
                       </label>
                     </div>
@@ -605,6 +607,7 @@ const CheckoutForm = () => {
         isOpen={termsModalOpen}
         setOpen={setTermsModalOpen}
         onConfirm={() => setTermsAccepted(true)}
+        isPurchase={isPurchase}
       />
     </>
   );
